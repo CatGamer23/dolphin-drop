@@ -41,8 +41,6 @@ function loadClientApp(
     const mockWindow = {
         matchMedia: () => ({
             matches: false,
-            addEventListener: () => {
-            },
         }),
         localStorage,
         sessionStorage,
@@ -50,7 +48,6 @@ function loadClientApp(
 
     const mockDoc = {
         documentElement: {dataset},
-        getElementById: () => null,
         querySelector: () => null,
     };
 
@@ -118,9 +115,9 @@ describe("client HTML, CSS, Alpine correctness, animations, and state logic", ()
         }
         // No style="" or :style="" bindings
         expect(html).not.toMatch(/\s:?style=/i);
-        expect(html).toContain('<script src="/scripts/app.js"></script>');
-        expect(html).toContain('<link rel="stylesheet" href="/styles/tokens.css" />');
-        expect(html).toContain('<progress class="progress-bar"');
+        expect(html).toMatch(/<script\b[^>]*src="\/scripts\/app\.js"[^>]*>/i);
+        expect(html).toMatch(/<link\b[^>]*href="\/styles\/tokens\.css"[^>]*>/i);
+        expect(html).toContain('class="progress-bar"');
     });
 
     test("CSS defines light/dark themes, scroll-jump prevention, and motion support", () => {

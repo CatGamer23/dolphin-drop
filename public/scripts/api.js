@@ -40,7 +40,7 @@ function uploadFormData(url, formData, token, onProgress) {
       try {
         parsed = JSON.parse(xhr.responseText || "{}");
       } catch {
-        parsed = {};
+        // Keep empty fallback object
       }
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve(parsed);
@@ -59,10 +59,10 @@ function formatDate(iso) {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString(undefined, {
+  return new Intl.DateTimeFormat(undefined, {
     month: "short",
     day: "numeric",
-  });
+  }).format(date);
 }
 
 function formatBytes(bytes) {

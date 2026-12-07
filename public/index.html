@@ -116,9 +116,11 @@
                     <circle cx="11" cy="11" r="8"/>
                     <path d="m21 21-4.35-4.35"/>
                 </svg>
+                <label class="sr-only" for="search-input">Search listings</label>
                 <input
                         @input="onFilterChange()"
                         class="search-input"
+                        id="search-input"
                         maxlength="120"
                         placeholder="Search items, locations, or notes..."
                         type="search"
@@ -231,6 +233,7 @@
                         <img
                                 :alt="`${item.title} — photo ${cardIndex(item) + 1} of ${item.images.length}`"
                                 :src="`/thumbs/${item.images[cardIndex(item)]}`"
+                                alt=""
                                 decoding="async"
                                 loading="lazy"
                         />
@@ -353,6 +356,7 @@
                     <img
                             :alt="selectedItem ? `${selectedItem.title} — photo ${modalIndex + 1} of ${selectedItem.images.length}` : ''"
                             :src="activeModalImage() ? `/uploads/${activeModalImage()}` : ''"
+                            alt=""
                             class="detail-img"
                     />
 
@@ -400,6 +404,7 @@
                             <img
                                     :alt="`${selectedItem?.title ?? ''} thumbnail ${idx + 1}`"
                                     :src="`/thumbs/${img}`"
+                                    alt=""
                                     loading="lazy"
                             />
                         </button>
@@ -601,7 +606,7 @@
                 <div class="preview-grid" x-show="photoPreviews.length > 0">
                     <template :key="photo.uid" x-for="(photo, idx) in photoPreviews">
                         <div class="preview-card">
-                            <img :alt="photo.name" :src="photo.url"/>
+                            <img :alt="photo.name" :src="photo.url" alt=""/>
                             <span class="preview-badge" x-text="idx === 0 ? 'Cover' : `#${idx + 1}`"></span>
                             <div class="preview-actions">
                                 <button

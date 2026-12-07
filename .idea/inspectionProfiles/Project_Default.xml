@@ -4,8 +4,39 @@
     <inspection_tool class="HtmlUnknownAttribute" enabled="true" level="WARNING" enabled_by_default="true">
       <option name="myValues">
         <value>
-          <list size="1">
+          <list size="32">
             <item index="0" class="java.lang.String" itemvalue="x-data" />
+            <item index="1" class="java.lang.String" itemvalue="x-init" />
+            <item index="2" class="java.lang.String" itemvalue="x-show" />
+            <item index="3" class="java.lang.String" itemvalue="x-if" />
+            <item index="4" class="java.lang.String" itemvalue="x-for" />
+            <item index="5" class="java.lang.String" itemvalue="x-text" />
+            <item index="6" class="java.lang.String" itemvalue="x-model" />
+            <item index="7" class="java.lang.String" itemvalue="x-ref" />
+            <item index="8" class="java.lang.String" itemvalue="x-cloak" />
+            <item index="9" class="java.lang.String" itemvalue="x-transition.opacity.duration.220ms" />
+            <item index="10" class="java.lang.String" itemvalue="x-transition.opacity.duration.180ms" />
+            <item index="11" class="java.lang.String" itemvalue="x-transition.scale.95.duration.200ms" />
+            <item index="12" class="java.lang.String" itemvalue=":key" />
+            <item index="13" class="java.lang.String" itemvalue=":value" />
+            <item index="14" class="java.lang.String" itemvalue=":class" />
+            <item index="15" class="java.lang.String" itemvalue=":alt" />
+            <item index="16" class="java.lang.String" itemvalue=":src" />
+            <item index="17" class="java.lang.String" itemvalue=":href" />
+            <item index="18" class="java.lang.String" itemvalue=":disabled" />
+            <item index="19" class="java.lang.String" itemvalue=":aria-label" />
+            <item index="20" class="java.lang.String" itemvalue="@click" />
+            <item index="21" class="java.lang.String" itemvalue="@click.stop" />
+            <item index="22" class="java.lang.String" itemvalue="@click.self" />
+            <item index="23" class="java.lang.String" itemvalue="@input" />
+            <item index="24" class="java.lang.String" itemvalue="@change" />
+            <item index="25" class="java.lang.String" itemvalue="@submit.prevent" />
+            <item index="26" class="java.lang.String" itemvalue="@keydown.window" />
+            <item index="27" class="java.lang.String" itemvalue="@touchstart.passive" />
+            <item index="28" class="java.lang.String" itemvalue="@touchend.passive" />
+            <item index="29" class="java.lang.String" itemvalue="@dragover.prevent" />
+            <item index="30" class="java.lang.String" itemvalue="@dragleave.prevent" />
+            <item index="31" class="java.lang.String" itemvalue="@drop.prevent" />
           </list>
         </value>
       </option>

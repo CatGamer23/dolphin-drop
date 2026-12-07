@@ -11,6 +11,7 @@ let server: ReturnType<typeof startServer>;
 let baseUrl = "";
 
 beforeAll(() => {
+    // noinspection SqlWithoutWhere
     db.run("DELETE FROM items");
     clearLoginFailures("127.0.0.1");
     clearLoginFailures("::1");
@@ -19,8 +20,9 @@ beforeAll(() => {
     baseUrl = `http://127.0.0.1:${server.port}`;
 });
 
-afterAll(() => {
-    server?.stop(true);
+afterAll(async () => {
+    await server?.stop(true);
+    // noinspection SqlWithoutWhere
     db.run("DELETE FROM items");
 });
 

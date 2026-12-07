@@ -115,5 +115,6 @@ db.run(`
 `);
 
 if (!ftsExists) {
+    // noinspection SqlResolve
     db.run("INSERT INTO items_fts(items_fts) VALUES('rebuild')");
 }

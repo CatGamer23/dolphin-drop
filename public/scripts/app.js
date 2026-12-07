@@ -85,7 +85,7 @@ function dolphinDrop() {
                   !this.loading &&
                   !this.loadingMore
               ) {
-                this.loadMore();
+                void this.loadMore();
               }
             },
             {rootMargin: "420px"},
@@ -154,7 +154,7 @@ function dolphinDrop() {
     onFilterChange() {
       clearTimeout(this.searchTimer);
       this.searchTimer = setTimeout(() => {
-        this.fetchItems(true);
+        void this.fetchItems(true);
       }, 180);
     },
 
@@ -162,7 +162,7 @@ function dolphinDrop() {
       this.search = "";
       this.category = "";
       this.sort = "newest";
-      this.fetchItems(true);
+      void this.fetchItems(true);
     },
 
     openItem(item, event) {
@@ -246,7 +246,9 @@ function dolphinDrop() {
       this.errorMsg = "";
       this.showLogin = true;
       this.$nextTick(() => {
-        const input = document.getElementById("pass");
+        const input = /** @type {HTMLInputElement | null} */ (
+          document.getElementById("pass")
+        );
         input?.focus();
         input?.select();
       });

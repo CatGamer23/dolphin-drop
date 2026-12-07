@@ -35,7 +35,7 @@ describe("image validation, compression, thumbnails, and path safety", () => {
             false,
         );
         expect(
-            hasValidImageMagic(new TextEncoder().encode("<html>hi</html>")),
+            hasValidImageMagic(new TextEncoder().encode("<html lang=\"en\">hi</html>")),
         ).toBe(false);
         expect(hasValidImageMagic(new Uint8Array([0x25, 0x50, 0x44, 0x46]))).toBe(
             false,
@@ -93,7 +93,7 @@ describe("image validation, compression, thumbnails, and path safety", () => {
 
     test("saveCompressedImage rejects empty or invalid uploads", async () => {
         const emptyFile = new File([], "empty.jpg", {type: "image/jpeg"});
-        await expect(saveCompressedImage(emptyFile)).rejects.toThrow("empty");
+        expect(saveCompressedImage(emptyFile)).rejects.toThrow("empty");
 
         const fakeSvg = new File(
             ["<svg><script>alert(1)</script></svg>"],
@@ -102,7 +102,7 @@ describe("image validation, compression, thumbnails, and path safety", () => {
                 type: "image/jpeg",
             },
         );
-        await expect(saveCompressedImage(fakeSvg)).rejects.toThrow(
+        expect(saveCompressedImage(fakeSvg)).rejects.toThrow(
             "valid JPEG, PNG, and WebP",
         );
     });

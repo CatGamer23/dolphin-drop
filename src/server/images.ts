@@ -68,7 +68,7 @@ export function hasValidImageMagic(bytes: Uint8Array): boolean {
         return true;
     }
     // WebP: RIFF....WEBP
-    if (
+    return (
         bytes.length >= 12 &&
         bytes[0] === 0x52 &&
         bytes[1] === 0x49 &&
@@ -78,10 +78,7 @@ export function hasValidImageMagic(bytes: Uint8Array): boolean {
         bytes[9] === 0x45 &&
         bytes[10] === 0x42 &&
         bytes[11] === 0x50
-    ) {
-        return true;
-    }
-    return false;
+    );
 }
 
 // Sharp strips EXIF/GPS metadata by default unless withMetadata() is called

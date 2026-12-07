@@ -75,6 +75,8 @@ function animateDetailSheet(sheet, cardRect, opening) {
 }
 
 function carouselMixin() {
+  // Methods on this mixin are bound in index.html Alpine directives
+  // noinspection JSUnusedGlobalSymbols
   return {
     cardIndices: {},
     touchStarts: {},

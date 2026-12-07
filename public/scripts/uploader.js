@@ -8,6 +8,8 @@ function emptyDraft() {
 }
 
 function uploaderMixin() {
+  // Methods on this mixin are bound in index.html Alpine directives
+  // noinspection JSUnusedGlobalSymbols
   return {
     maxPhotos: MAX_PHOTOS_PER_ITEM,
     photoPreviews: [],

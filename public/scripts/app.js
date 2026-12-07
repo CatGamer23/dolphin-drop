@@ -11,7 +11,11 @@ function applyTheme(pref) {
 // Apply stored theme before CSS paints to prevent light/dark flash
 applyTheme(localStorage.getItem("dd_theme") ?? "system");
 
+
+// Alpine.js invokes dolphinDrop() and its returned methods from index.html
+// noinspection JSUnusedGlobalSymbols
 function dolphinDrop() {
+  // noinspection JSUnusedGlobalSymbols
   return {
     ...carouselMixin(),
     ...uploaderMixin(),
@@ -68,7 +72,6 @@ function dolphinDrop() {
       applyTheme(pref);
     },
 
-    applyTheme,
     formatDate,
     formatBytes,
 

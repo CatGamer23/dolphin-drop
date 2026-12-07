@@ -55,16 +55,17 @@ db.run("PRAGMA cache_size = -32000");
 db.run("PRAGMA temp_store = MEMORY");
 
 db.run(`
-  CREATE TABLE IF NOT EXISTS items (
-    id TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    category TEXT NOT NULL,
-    location TEXT NOT NULL,
-    description TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'Unclaimed',
-    images_json TEXT NOT NULL DEFAULT '[]',
-    created_at TEXT NOT NULL
-  )
+    CREATE TABLE IF NOT EXISTS items
+    (
+        id          TEXT PRIMARY KEY,
+        title       TEXT NOT NULL,
+        category    TEXT NOT NULL,
+        location    TEXT NOT NULL,
+        description TEXT NOT NULL,
+        status      TEXT NOT NULL DEFAULT 'Unclaimed',
+        images_json TEXT NOT NULL DEFAULT '[]',
+        created_at  TEXT NOT NULL
+    )
 `);
 
 db.run(

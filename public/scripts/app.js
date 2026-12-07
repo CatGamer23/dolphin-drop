@@ -247,7 +247,7 @@ function dolphinDrop() {
       this.showLogin = true;
       this.$nextTick(() => {
         const input = /** @type {HTMLInputElement | null} */ (
-          document.getElementById("pass")
+            document.getElementById("pass")
         );
         input?.focus();
         input?.select();

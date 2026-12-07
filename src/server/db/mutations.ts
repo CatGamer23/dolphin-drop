@@ -2,12 +2,13 @@ import {db, type ItemRecord} from "./connection";
 
 const insertStmt = db.prepare(
     `INSERT INTO items (id, title, category, location, description, status, images_json, created_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 );
 
 const upsertStmt = db.prepare(
-    `INSERT OR REPLACE INTO items (id, title, category, location, description, status, images_json, created_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT OR
+     REPLACE INTO items (id, title, category, location, description, status, images_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 );
 
 function bindItemArgs(item: ItemRecord) {

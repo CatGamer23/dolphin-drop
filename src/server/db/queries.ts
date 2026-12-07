@@ -147,12 +147,15 @@ export function getStats(): {
 } {
     const agg = db
         .query(
-            `SELECT COUNT(*) AS totalItems, COALESCE(SUM(json_array_length(images_json)), 0) AS totalPhotos FROM items`,
+            `SELECT COUNT(*) AS totalItems, COALESCE(SUM(json_array_length(images_json)), 0) AS totalPhotos
+             FROM items`,
         )
         .get() as { totalItems: number; totalPhotos: number };
 
     const catRows = db
-        .query(`SELECT category, COUNT(*) AS count FROM items GROUP BY category`)
+        .query(`SELECT category, COUNT(*) AS count
+                FROM items
+                GROUP BY category`)
         .all() as Array<{ category: string; count: number }>;
 
     const categories: Record<string, number> = {};

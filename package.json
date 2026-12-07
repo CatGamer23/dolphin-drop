@@ -1,12 +1,18 @@
 {
   "name": "dolphin-drop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "module": "server/index.ts",
+  "type": "module",
+  "main": "src/index.ts",
   "scripts": {
-    "dev": "bun --watch server/index.ts",
-    "start": "bun server/index.ts",
-    "typecheck": "bun x tsc --noEmit"
+    "dev": "bun --watch src/index.ts",
+    "dev:test": "DOLPHIN_ENV=test bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "start:test": "DOLPHIN_ENV=test bun src/index.ts",
+    "seed": "bun scripts/seed.ts",
+    "test": "bun test",
+    "typecheck": "bun x tsc --noEmit",
+    "check": "bun run typecheck && bun test"
   },
   "dependencies": {
     "sharp": "^0.33.5"

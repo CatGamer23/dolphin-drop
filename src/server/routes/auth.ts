@@ -1,0 +1,37 @@
+import {
+    clearLoginFailures,
+    getLoginRetryAfterSec,
+    recordLoginFailure,
+    revokeAdminSession,
+    verifyAdminLogin,
+} from "../auth";
+import {jsonError} from "../http";
+
+export async function handleLogin(
+    req: Request,
+    clientIp: string,
+): Promise<Response> {
+    const retryAfter = getLoginRetryAfterSec(clientIp);
+    if (retryAfter > 0) {
+        return jsonError(
+            `Too many failed attempts. Try again in ${retryAfter}s.`,
+            429,
+            {"Retry-After": String(retryAfter)},
+        );
+    }
+
+    const body = (await req.json().catch(() => ({}))) as { password?: unknown };
+    const token = verifyAdminLogin(body?.password);
+    if (!token) {
+        recordLoginFailure(clientIp);
+        return jsonError("Invalid password", 401);
+    }
+
+    clearLoginFailures(clientIp);
+    return Response.json({token});
+}
+
+export function handleLogout(req: Request): Response {
+    revokeAdminSession(req);
+    return new Response(null, {status: 204});
+}

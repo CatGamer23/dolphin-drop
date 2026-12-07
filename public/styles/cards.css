@@ -1,0 +1,284 @@
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(272px, 1fr));
+    gap: 1.05rem;
+}
+
+.card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+    animation: cardReveal 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+    transition: transform 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+    display: flex;
+    flex-direction: column;
+}
+
+.card:hover {
+    transform: translateY(-3px);
+    border-color: var(--brand-gold);
+    box-shadow: var(--shadow-card-hover);
+}
+
+/* Card Carousel */
+.carousel {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    background: var(--surface-alt);
+    overflow: hidden;
+}
+
+.carousel img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.25s ease;
+}
+
+.card:hover .carousel img {
+    transform: scale(1.02);
+}
+
+.carousel-empty {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
+.carousel-empty svg {
+    width: 28px;
+    height: 28px;
+    opacity: 0.6;
+}
+
+.photo-count-pill {
+    position: absolute;
+    top: 0.55rem;
+    right: 0.55rem;
+    padding: 0.18rem 0.5rem;
+    border-radius: 999px;
+    background: var(--glass-pill);
+    color: #ffffff;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    backdrop-filter: blur(6px);
+    pointer-events: none;
+}
+
+.carousel-controls {
+    position: absolute;
+    inset: auto 0 0 0;
+    padding: 0.55rem 0.55rem 0.45rem;
+    background: linear-gradient(transparent, rgba(6, 10, 16, 0.78));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+}
+
+.carousel-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    font-size: 1.15rem;
+    line-height: 1;
+    background: var(--glass-pill);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    border-radius: 7px;
+    backdrop-filter: blur(6px);
+    flex-shrink: 0;
+}
+
+.carousel-btn:hover {
+    background: rgba(255, 255, 255, 0.24);
+}
+
+.dots {
+    display: flex;
+    gap: 0.28rem;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: nowrap;
+    overflow: hidden;
+}
+
+.dot {
+    width: 7px;
+    height: 7px;
+    padding: 0;
+    border-radius: 999px;
+    border: none;
+    background: rgba(255, 255, 255, 0.48);
+    flex-shrink: 0;
+}
+
+.dot.is-active {
+    width: 16px;
+    background: var(--brand-gold);
+}
+
+.card-body {
+    padding: 0.9rem 1rem 1rem;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+}
+
+.card-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.45rem;
+}
+
+.badge {
+    display: inline-block;
+    font-size: 0.73rem;
+    font-weight: 700;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    background: var(--brand-gold-soft);
+    color: var(--text);
+    border: 1px solid color-mix(in srgb, var(--brand-gold) 45%, var(--border));
+}
+
+.card-date {
+    font-size: 0.76rem;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.card-title {
+    margin: 0 0 0.32rem;
+    font-size: 1.02rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text);
+}
+
+.card-desc {
+    margin: 0 0 0.75rem;
+    color: var(--muted);
+    font-size: 0.88rem;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    flex: 1;
+}
+
+.card-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    font-weight: 500;
+}
+
+.card-meta svg {
+    width: 14px;
+    height: 14px;
+    color: var(--brand-gold);
+    flex-shrink: 0;
+}
+
+/* Skeletons, Empty state & Pagination */
+.skeleton-card {
+    cursor: default;
+    pointer-events: none;
+}
+
+.skeleton-media,
+.skeleton-line {
+    background: linear-gradient(
+            90deg,
+            var(--skeleton-base) 25%,
+            var(--skeleton-shine) 50%,
+            var(--skeleton-base) 75%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.4s infinite linear;
+}
+
+.skeleton-media {
+    aspect-ratio: 4 / 3;
+}
+
+.skeleton-line {
+    height: 13px;
+    border-radius: 6px;
+    margin-bottom: 0.55rem;
+}
+
+.skeleton-line.short {
+    width: 38%;
+    height: 18px;
+}
+
+.skeleton-line.medium {
+    width: 70%;
+    margin-bottom: 0;
+}
+
+.empty-state {
+    text-align: center;
+    padding: 3.5rem 1.5rem;
+    background: var(--surface);
+    border: 1px dashed var(--border-strong);
+    border-radius: 16px;
+}
+
+.empty-state svg {
+    width: 40px;
+    height: 40px;
+    color: var(--muted);
+    margin-bottom: 0.5rem;
+}
+
+.empty-state h2 {
+    margin: 0 0 0.35rem;
+    font-size: 1.15rem;
+}
+
+.empty-state p {
+    margin: 0 0 1rem;
+    color: var(--muted);
+}
+
+.load-more-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 44px;
+    margin-top: 1.75rem;
+    overflow-anchor: none;
+}
+
+.scroll-sentinel {
+    width: 100%;
+    height: 1px;
+    overflow-anchor: none;
+}
+
+.load-more-btn {
+    min-width: 240px;
+}

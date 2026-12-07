@@ -1,8 +1,7 @@
-import { PORT, resolveAppEnv } from "./server/config";
-import { DATA_DIR } from "./server/db";
-import { startServer } from "./server/app";
+import {startServer} from "./server/app";
+import {DATA_DIR, PORT, resolveAppEnv} from "./server/config";
 
 const server = startServer(PORT);
 console.log(
-  `Dolphin Drop (${resolveAppEnv()}) running on http://localhost:${server.port} [data: ${DATA_DIR}]`,
+    `Dolphin Drop (${resolveAppEnv()}) running on http://localhost:${server.port} [data: ${DATA_DIR}]`,
 );

@@ -1,0 +1,310 @@
+header {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: linear-gradient(
+            135deg,
+            var(--brand-green-deep) 0%,
+            var(--brand-green) 55%,
+            var(--brand-green-bright) 100%
+    );
+    color: #ffffff;
+    border-bottom: 3px solid var(--brand-gold);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16);
+}
+
+.header-inner {
+    max-width: 1220px;
+    margin: 0 auto;
+    padding: 0.85rem 1.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.25rem;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.brand-mark {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    color: var(--brand-gold);
+    flex-shrink: 0;
+}
+
+.brand-mark svg {
+    width: 22px;
+    height: 22px;
+}
+
+.brand h1 {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+}
+
+.brand p {
+    margin: 0.12rem 0 0;
+    font-size: 0.82rem;
+    color: rgba(255, 255, 255, 0.86);
+}
+
+.toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.theme-switcher {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    gap: 2px;
+}
+
+.theme-btn {
+    padding: 0.34rem 0.6rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.78);
+    gap: 0.32rem;
+    transition: background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.theme-btn svg {
+    width: 14px;
+    height: 14px;
+}
+
+.theme-btn:hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.theme-btn.is-active {
+    background: rgba(255, 255, 255, 0.94);
+    color: #0d1812;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.admin-actions {
+    display: flex;
+    gap: 0.5rem;
+}
+
+/* Buttons */
+button,
+.link-btn {
+    font: inherit;
+    font-weight: 600;
+    font-size: 0.9rem;
+    border-radius: 9px;
+    padding: 0.52rem 0.92rem;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    transition: background-color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.12s ease,
+    opacity 0.15s ease;
+}
+
+button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.btn-gold {
+    background: var(--brand-gold);
+    color: #111612;
+    border: 1px solid transparent;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+
+.btn-gold:hover:not(:disabled) {
+    background: var(--brand-gold-hover);
+}
+
+.btn-ghost {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.btn-ghost:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.22);
+}
+
+.btn-neutral {
+    background: var(--surface-alt);
+    color: var(--text);
+    border: 1px solid var(--border);
+}
+
+.btn-neutral:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+}
+
+.btn-danger {
+    background: var(--error-bg);
+    color: var(--error);
+    border: 1px solid color-mix(in srgb, var(--error) 35%, var(--border));
+}
+
+.btn-danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--error) 18%, transparent);
+}
+
+.btn-link {
+    background: transparent;
+    border: none;
+    padding: 0.2rem 0.4rem;
+    font-size: 0.84rem;
+    color: var(--brand-gold);
+}
+
+.btn-link:hover {
+    text-decoration: underline;
+}
+
+/* Main container & controls */
+main {
+    max-width: 1220px;
+    margin: 1.25rem auto 3.5rem;
+    padding: 0 1.25rem;
+}
+
+.controls-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 0.9rem;
+    margin-bottom: 1.25rem;
+    box-shadow: var(--shadow-xs);
+}
+
+.filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+}
+
+.search-wrap {
+    position: relative;
+    flex: 1 1 260px;
+    display: flex;
+    align-items: center;
+}
+
+.search-icon {
+    position: absolute;
+    left: 0.8rem;
+    width: 16px;
+    height: 16px;
+    color: var(--muted);
+    pointer-events: none;
+}
+
+input,
+select,
+textarea {
+    font: inherit;
+    font-size: 0.92rem;
+    background: var(--surface-elevated);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 0.58rem 0.8rem;
+    transition: border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+    outline: none;
+    border-color: var(--brand-gold);
+    box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.search-input {
+    width: 100%;
+    padding-left: 2.25rem;
+    padding-right: 2.1rem;
+}
+
+.search-clear {
+    position: absolute;
+    right: 0.45rem;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: var(--surface-alt);
+    color: var(--muted);
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.search-clear:hover {
+    color: var(--text);
+}
+
+.stats-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.7rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.83rem;
+    color: var(--muted);
+}
+
+.stats-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+}
+
+.stats-summary strong {
+    color: var(--text);
+}
+
+.stat-pill {
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+}

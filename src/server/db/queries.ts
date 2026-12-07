@@ -1,0 +1,175 @@
+import {
+  db,
+  type ItemRecord,
+  type ItemRow,
+  type QueryItemsParams,
+  type QueryItemsResult,
+  type SortOrder,
+} from "./connection";
+
+const LIKE_CONDITION =
+    "(items.title LIKE ? ESCAPE '\\' OR items.location LIKE ? ESCAPE '\\' OR items.description LIKE ? ESCAPE '\\')";
+
+function parseImagesJson(raw: string): string[] {
+    if (!raw || raw === "[]") return [];
+    try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed)
+            ? parsed.filter((x): x is string => typeof x === "string")
+            : [];
+    } catch {
+        return [];
+    }
+}
+
+function toRecord(row: ItemRow): ItemRecord {
+    return {
+        id: row.id,
+        title: row.title,
+        category: row.category,
+        location: row.location,
+        description: row.description,
+        status: row.status,
+        images: parseImagesJson(row.images_json),
+        created_at: row.created_at,
+    };
+}
+
+function pushLikeTerm(
+    term: string,
+    conditions: string[],
+    bindings: (string | number)[],
+): void {
+    const pattern = `%${term.replace(/[%_\\]/g, "\\$&")}%`;
+    conditions.push(LIKE_CONDITION);
+    bindings.push(pattern, pattern, pattern);
+}
+
+function buildSearchFilters(
+    q: string,
+    conditions: string[],
+    bindings: (string | number)[],
+): string {
+    if (q.length === 0) return "FROM items";
+
+    if (q.length < 3) {
+        pushLikeTerm(q, conditions, bindings);
+        return "FROM items";
+    }
+
+    const terms = q
+        .split(/\s+/)
+        .map((t) => t.trim())
+        .filter(Boolean);
+
+    const ftsExpr = terms
+        .filter((term) => term.length >= 3)
+        .map((term) => `"${term.replace(/"/g, '""')}"`)
+        .join(" AND ");
+
+    let fromClause = "FROM items";
+    if (ftsExpr) {
+        fromClause =
+            "FROM items INNER JOIN items_fts ON items.rowid = items_fts.rowid";
+        conditions.push("items_fts MATCH ?");
+        bindings.push(ftsExpr);
+    }
+
+    for (const term of terms) {
+        if (term.length < 3) {
+            pushLikeTerm(term, conditions, bindings);
+        }
+    }
+
+    return fromClause;
+}
+
+export function queryItems(params: QueryItemsParams = {}): QueryItemsResult {
+    const start = performance.now();
+    const q = (params.q ?? "").trim();
+    const category = (params.category ?? "").trim();
+    const sort: SortOrder =
+        params.sort === "oldest" || params.sort === "most_photos"
+            ? params.sort
+            : "newest";
+    const limit = Math.max(1, Math.min(100, Math.floor(params.limit || 36)));
+    const requestedPage = Math.max(1, Math.floor(params.page || 1));
+
+    const conditions: string[] = [];
+    const bindings: (string | number)[] = [];
+
+    if (category) {
+        conditions.push("items.category = ?");
+        bindings.push(category);
+    }
+
+    const fromClause = buildSearchFilters(q, conditions, bindings);
+    const whereClause =
+        conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+    const orderBy =
+        sort === "oldest"
+            ? "ORDER BY items.created_at ASC"
+            : sort === "most_photos"
+                ? "ORDER BY json_array_length(items.images_json) DESC, items.created_at DESC"
+                : "ORDER BY items.created_at DESC";
+
+    const countRow = db
+        .query(`SELECT COUNT(*) AS count ${fromClause} ${whereClause}`)
+        .get(...bindings) as { count: number };
+    const total = countRow?.count ?? 0;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const page = Math.min(requestedPage, totalPages);
+    const offset = (page - 1) * limit;
+
+    const rows = db
+        .query(
+            `SELECT items.* ${fromClause} ${whereClause} ${orderBy} LIMIT ? OFFSET ?`,
+        )
+        .all(...bindings, limit, offset) as ItemRow[];
+
+    const queryMs = Number((performance.now() - start).toFixed(2));
+    return {
+        items: rows.map(toRecord),
+        total,
+        page,
+        limit,
+        totalPages,
+        hasMore: page < totalPages,
+        queryMs,
+    };
+}
+
+export function getStats(): {
+    totalItems: number;
+    totalPhotos: number;
+    categories: Record<string, number>;
+} {
+    const agg = db
+        .query(
+            `SELECT COUNT(*) AS totalItems, COALESCE(SUM(json_array_length(images_json)), 0) AS totalPhotos FROM items`,
+        )
+        .get() as { totalItems: number; totalPhotos: number };
+
+    const catRows = db
+        .query(`SELECT category, COUNT(*) AS count FROM items GROUP BY category`)
+        .all() as Array<{ category: string; count: number }>;
+
+    const categories: Record<string, number> = {};
+    for (const row of catRows) {
+        categories[row.category] = row.count;
+    }
+
+    return {
+        totalItems: agg?.totalItems ?? 0,
+        totalPhotos: agg?.totalPhotos ?? 0,
+        categories,
+    };
+}
+
+export function getItemById(id: string): ItemRecord | null {
+    const row = db
+        .query("SELECT * FROM items WHERE id = ?")
+        .get(id) as ItemRow | null;
+    return row ? toRecord(row) : null;
+}

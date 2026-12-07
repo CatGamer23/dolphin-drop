@@ -20,20 +20,38 @@ dolphin-drop/
 ├── public/                            # Static frontend assets
 │   ├── index.html                     # Single-page UI, carousels, modals
 │   ├── styles/
-│   │   └── main.css                   # Light/dark themes, animations, responsive layout
+│   │   ├── tokens.css                 # Light/dark theme tokens, base styles, animations
+│   │   ├── layout.css                 # Header, toolbar, buttons, filters, stats bar
+│   │   ├── cards.css                  # Grid, listing cards, card carousels, skeletons
+│   │   └── modals.css                 # Detail inspection modal, uploader dropzone, forms
 │   └── scripts/
-│       ├── theme.js                   # Pre-paint light/dark/system theme bootstrap
-│       └── app.js                     # Alpine.js state, carousel, upload queue, fetch API
+│       ├── api.js                     # Fetch/upload helpers, constants, formatters
+│       ├── carousel.js                # Card & modal carousels, touch swipe, transitions
+│       ├── uploader.js                # Multi-photo queue, upload & listing mutations
+│       └── app.js                     # Pre-paint theme bootstrap, Alpine state, auth, filters
 ├── src/
 │   ├── index.ts                       # Server entrypoint
+│   ├── shared/
+│   │   └── pool.ts                    # Bounded-concurrency async worker pool
 │   └── server/
-│       ├── app.ts                     # HTTP router, CSP/security headers, upload endpoints
+│       ├── app.ts                     # HTTP router & Bun.serve setup
 │       ├── auth.ts                    # SHA-256 timing-safe login, sessions, rate limiting
-│       ├── config.ts                  # Environment & data directory resolution
-│       ├── db.ts                      # SQLite WAL + FTS5 trigram search & pagination
-│       └── images.ts                  # Magic-byte validation, compression, thumbnails
+│       ├── config.ts                  # Environment, categories & directory resolution
+│       ├── http.ts                    # Security headers, static asset & JPEG serving
+│       ├── images.ts                  # Magic-byte validation, compression, thumbnails
+│       ├── db/
+│       │   ├── connection.ts          # SQLite WAL, schema, FTS5 trigram index & triggers
+│       │   ├── queries.ts             # FTS5/LIKE search, pagination, stats, lookups
+│       │   └── mutations.ts           # Prepared insert, bulk upsert, update, delete
+│       └── routes/
+│           ├── auth.ts                # Login & logout handlers
+│           └── items.ts               # Listings CRUD & batch photo upload handlers
 ├── scripts/
-│   └── seed.ts                        # Fetches sample photos & seeds data/test/
+│   ├── seed.ts                        # Seed CLI entrypoint
+│   └── seed/
+│       ├── data.ts                    # Campus locations & item templates
+│       ├── photos.ts                  # Photo download, variant crops & seed cleanup
+│       └── records.ts                 # Lost & found record synthesis
 └── tests/
     ├── helpers/
     │   └── test-env.ts                # Ephemeral temp storage isolation for bun test
@@ -80,7 +98,8 @@ bun run seed -- --items=3000 --picsum=150 --reset
 
 ## Testing & Typechecking
 
-Automated tests use an isolated temporary directory (`DOLPHIN_DATA_DIR`) and ephemeral HTTP port (`PORT=0`), leaving both `data/production/` and `data/test/` untouched:
+Automated tests use an isolated temporary directory (`DOLPHIN_DATA_DIR`) and ephemeral HTTP port (`PORT=0`), leaving
+both `data/production/` and `data/test/` untouched:
 
 ```sh
 bun test

@@ -31,11 +31,7 @@ export function resolveAppEnv(): AppEnv {
 }
 
 export function resolveDataDir(): string {
-    const custom = (
-        process.env.DOLPHIN_DATA_DIR ??
-        process.env.DOLPHIN_STORAGE_DIR ??
-        ""
-    ).trim();
+    const custom = (process.env.DOLPHIN_DATA_DIR ?? "").trim();
     if (custom) return resolve(custom);
     return join(PROJECT_ROOT, "data", resolveAppEnv());
 }

@@ -1,3 +1,23 @@
+@keyframes overlayFadeIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes sheetPopIn {
+    from {
+        opacity: 0;
+        transform: scale(0.95);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
 .overlay {
     position: fixed;
     inset: 0;
@@ -7,6 +27,23 @@
     place-items: center;
     padding: 3.5vh 2.5vw;
     z-index: 50;
+}
+
+.overlay:not([hidden]) {
+    animation: overlayFadeIn 0.18s ease-out both;
+}
+
+.sheet-sm,
+.sheet-md {
+    animation: sheetPopIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .overlay:not([hidden]),
+    .sheet-sm,
+    .sheet-md {
+        animation: none !important;
+    }
 }
 
 .sheet {

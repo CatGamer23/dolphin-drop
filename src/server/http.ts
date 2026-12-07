@@ -3,6 +3,13 @@ import {PUBLIC_DIR} from "./config";
 
 const SAFE_CSS_ASSET = /^\/styles\/([a-z0-9_-]{1,64}\.css)$/;
 const SAFE_JS_ASSET = /^\/scripts\/([a-z0-9_-]{1,64}\.js)$/;
+const SAFE_IMG_ASSET = /^\/images\/([a-z0-9_-]{1,64}\.(svg|png|ico))$/;
+
+const IMAGE_MIME_TYPES: Record<string, string> = {
+    svg: "image/svg+xml; charset=utf-8",
+    png: "image/png",
+    ico: "image/x-icon",
+};
 
 const SECURITY_HEADERS: Record<string, string> = {
     "X-Content-Type-Options": "nosniff",
@@ -13,7 +20,7 @@ const SECURITY_HEADERS: Record<string, string> = {
     "Cross-Origin-Resource-Policy": "same-origin",
     "Content-Security-Policy": [
         "default-src 'self'",
-        "script-src 'self' https://cdn.jsdelivr.net 'unsafe-eval'",
+        "script-src 'self'",
         "style-src 'self'",
         "img-src 'self' blob:",
         "connect-src 'self'",
@@ -47,19 +54,29 @@ export async function servePublicAsset(
 ): Promise<Response | null> {
     let relativePath: string | null = null;
     let contentType = "";
+    let cacheControl = "no-cache";
 
     if (pathname === "/") {
         relativePath = "index.html";
         contentType = "text/html; charset=utf-8";
+    } else if (pathname === "/favicon.ico") {
+        relativePath = "favicon.ico";
+        contentType = "image/x-icon";
+        cacheControl = "public, max-age=86400";
     } else {
         const cssMatch = pathname.match(SAFE_CSS_ASSET);
         const jsMatch = pathname.match(SAFE_JS_ASSET);
+        const imgMatch = pathname.match(SAFE_IMG_ASSET);
         if (cssMatch?.[1]) {
             relativePath = join("styles", cssMatch[1]);
             contentType = "text/css; charset=utf-8";
         } else if (jsMatch?.[1]) {
             relativePath = join("scripts", jsMatch[1]);
             contentType = "application/javascript; charset=utf-8";
+        } else if (imgMatch?.[1] && imgMatch[2]) {
+            relativePath = join("images", imgMatch[1]);
+            contentType = IMAGE_MIME_TYPES[imgMatch[2]] ?? "application/octet-stream";
+            cacheControl = "public, max-age=86400";
         }
     }
 
@@ -74,7 +91,7 @@ export async function servePublicAsset(
     return new Response(file, {
         headers: {
             "Content-Type": contentType,
-            "Cache-Control": "no-cache",
+            "Cache-Control": cacheControl,
         },
     });
 }

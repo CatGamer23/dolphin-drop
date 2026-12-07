@@ -75,8 +75,6 @@ function animateDetailSheet(sheet, cardRect, opening) {
 }
 
 function carouselMixin() {
-  // Methods on this mixin are bound in index.html Alpine directives
-  // noinspection JSUnusedGlobalSymbols
   return {
     cardIndices: {},
     touchStarts: {},
@@ -90,14 +88,14 @@ function carouselMixin() {
 
     setCardImage(itemId, idx) {
       this.cardIndices[itemId] = idx;
+      this.syncCardCarousel?.(itemId);
     },
 
     stepCardImage(item, delta) {
       if (!item.images.length) return;
-      this.cardIndices[item.id] = stepIndex(
-          this.cardIndex(item),
-          item.images.length,
-          delta,
+      this.setCardImage(
+          item.id,
+          stepIndex(this.cardIndex(item), item.images.length, delta),
       );
     },
 
@@ -139,7 +137,8 @@ function carouselMixin() {
       const imgs = this.selectedItem?.images;
       if (!imgs?.length) return;
       this.modalIndex = idx;
-      this.cardIndices[this.selectedItem.id] = idx;
+      this.setCardImage(this.selectedItem.id, idx);
+      this.syncModalPhoto?.();
       this.scrollThumbIntoView();
     },
 
@@ -159,10 +158,11 @@ function carouselMixin() {
 
     scrollThumbIntoView() {
       this.$nextTick(() => {
-        const activeBtn = this.$refs.modalThumbs?.querySelector(
+        const thumbsEl = this.dom?.detailThumbs ?? this.$refs?.modalThumbs;
+        const activeBtn = thumbsEl?.querySelector?.(
             ".modal-thumb-btn.is-active",
         );
-        activeBtn?.scrollIntoView({
+        activeBtn?.scrollIntoView?.({
           behavior: "smooth",
           block: "nearest",
           inline: "center",

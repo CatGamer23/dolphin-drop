@@ -1,6 +1,7 @@
 # Dolphin Drop
 
-Campus Safety Lost & Found web application built with Bun, SQLite (WAL + FTS5 trigram search), `sharp`, and Alpine.js.
+Campus Safety Lost & Found web application built with Bun, SQLite (WAL + FTS5 trigram search), `sharp`, and
+zero-dependency vanilla HTML/CSS/JS.
 
 ## Project Structure
 
@@ -19,16 +20,18 @@ dolphin-drop/
 │       └── uploads/                   # Seeded test images + 640px thumbs/
 ├── public/                            # Static frontend assets
 │   ├── index.html                     # Single-page UI, carousels, modals
+│   ├── favicon.ico                    # Official Le Moyne College favicon
+│   ├── images/                        # Official Le Moyne branding logo & PNG favicon
 │   ├── styles/
 │   │   ├── tokens.css                 # Light/dark theme tokens, base styles, animations
 │   │   ├── layout.css                 # Header, toolbar, buttons, filters, stats bar
 │   │   ├── cards.css                  # Grid, listing cards, card carousels, skeletons
 │   │   └── modals.css                 # Detail inspection modal, uploader dropzone, forms
 │   └── scripts/
-│       ├── api.js                     # Fetch/upload helpers, constants, formatters
+│       ├── api.js                     # Fetch/upload helpers, constants, formatters, DOM utils
 │       ├── carousel.js                # Card & modal carousels, touch swipe, transitions
 │       ├── uploader.js                # Multi-photo queue, upload & listing mutations
-│       └── app.js                     # Pre-paint theme bootstrap, Alpine state, auth, filters
+│       └── app.js                     # Pre-paint theme bootstrap, DOM state, auth, filters
 ├── src/
 │   ├── index.ts                       # Server entrypoint
 │   ├── shared/

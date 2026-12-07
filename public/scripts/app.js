@@ -11,11 +11,7 @@ function applyTheme(pref) {
 // Apply stored theme before CSS paints to prevent light/dark flash
 applyTheme(localStorage.getItem("dd_theme") ?? "system");
 
-
-// Alpine.js invokes dolphinDrop() and its returned methods from index.html
-// noinspection JSUnusedGlobalSymbols
 function dolphinDrop() {
-  // noinspection JSUnusedGlobalSymbols
   return {
     ...carouselMixin(),
     ...uploaderMixin(),
@@ -53,8 +49,26 @@ function dolphinDrop() {
     errorMsg: "",
     token: sessionStorage.getItem("dd_token") ?? "",
 
+    /** @type {Record<string, any> | null} */
+    dom: null,
+    cardEls: new Map(),
+    $refs: {},
+
+    $nextTick(fn) {
+      if (typeof queueMicrotask === "function") {
+        queueMicrotask(() => fn?.());
+      } else {
+        Promise.resolve().then(() => fn?.());
+      }
+    },
+
     async init() {
-      applyTheme(this.themePref);
+      this.bindDom();
+      this.bindEvents();
+      this.syncThemeUi();
+      this.syncAuthUi();
+      this.syncOverlayVisibility();
+
       const media = window.matchMedia("(prefers-color-scheme: dark)");
       media.addEventListener("change", () => {
         if (this.themePref === "system") {
@@ -66,43 +80,500 @@ function dolphinDrop() {
       this.setupInfiniteScroll();
     },
 
+    bindDom() {
+      const byId = (id) => document.getElementById(id);
+      this.dom = {
+        themeButtons: Array.from(document.querySelectorAll("[data-theme-btn]")),
+        loginOpenBtn: byId("login-open-btn"),
+        adminActions: byId("admin-actions"),
+        createOpenBtn: byId("create-open-btn"),
+        logoutBtn: byId("logout-btn"),
+
+        searchInput: byId("search-input"),
+        searchClearBtn: byId("search-clear-btn"),
+        categoryFilter: byId("category-filter"),
+        sortSelect: byId("sort-select"),
+        statsCounts: byId("stats-counts"),
+        shownCount: byId("shown-count"),
+        totalCount: byId("total-count"),
+        loadingLabel: byId("loading-label"),
+        queryMsPill: byId("query-ms-pill"),
+        totalPhotosPill: byId("total-photos-pill"),
+        resetFiltersBtn: byId("reset-filters-btn"),
+
+        skeletonGrid: byId("skeleton-grid"),
+        emptyState: byId("empty-state"),
+        emptyClearBtn: byId("empty-clear-btn"),
+        itemsGrid: byId("items-grid"),
+        loadMoreWrap: byId("load-more-wrap"),
+        scrollSentinel: byId("scroll-sentinel"),
+        loadMoreBtn: byId("load-more-btn"),
+
+        detailOverlay: byId("detail-overlay"),
+        detailSheet: byId("detail-sheet"),
+        detailCategory: byId("detail-category"),
+        detailDate: byId("detail-date"),
+        detailCloseBtn: byId("detail-close-btn"),
+        detailCarousel: byId("detail-carousel"),
+        detailStage: byId("detail-stage"),
+        detailImg: byId("detail-img"),
+        detailPrevBtn: byId("detail-prev-btn"),
+        detailNextBtn: byId("detail-next-btn"),
+        detailCounter: byId("detail-counter"),
+        detailThumbs: byId("detail-thumbs"),
+        detailTitle: byId("detail-title"),
+        detailLocation: byId("detail-location"),
+        detailDescription: byId("detail-description"),
+        detailAppendWrap: byId("detail-append-wrap"),
+        detailSlotsLeft: byId("detail-slots-left"),
+        detailAppendInput: byId("detail-append-input"),
+        detailAppendStatus: byId("detail-append-status"),
+        detailError: byId("detail-error"),
+        detailFullLink: byId("detail-full-link"),
+        detailDeleteBtn: byId("detail-delete-btn"),
+
+        loginOverlay: byId("login-overlay"),
+        loginCloseBtn: byId("login-close-btn"),
+        loginCancelBtn: byId("login-cancel-btn"),
+        loginForm: byId("login-form"),
+        loginPass: byId("pass"),
+        loginError: byId("login-error"),
+
+        createOverlay: byId("create-overlay"),
+        createCloseBtn: byId("create-close-btn"),
+        createCancelBtn: byId("create-cancel-btn"),
+        createForm: byId("create-form"),
+        createTitle: byId("title"),
+        createCategory: byId("cat"),
+        createLocation: byId("loc"),
+        createDescription: byId("desc"),
+        maxPhotosLabel: byId("max-photos-label"),
+        clearPhotosBtn: byId("clear-photos-btn"),
+        dropzone: byId("dropzone"),
+        photoInput: byId("photos"),
+        dropzoneSub: byId("dropzone-sub"),
+        previewGrid: byId("preview-grid"),
+        uploadProgressWrap: byId("upload-progress-wrap"),
+        uploadProgressBar: byId("upload-progress-bar"),
+        uploadProgressLabel: byId("upload-progress-label"),
+        createError: byId("create-error"),
+        createSubmitBtn: byId("create-submit-btn"),
+      };
+
+      populateCategorySelect(this.dom.categoryFilter);
+      populateCategorySelect(this.dom.createCategory);
+      if (this.dom.maxPhotosLabel) {
+        this.dom.maxPhotosLabel.textContent = String(this.maxPhotos);
+      }
+      this.$refs = {
+        scrollSentinel: this.dom.scrollSentinel,
+        detailSheet: this.dom.detailSheet,
+        modalThumbs: this.dom.detailThumbs,
+        photoInput: this.dom.photoInput,
+      };
+    },
+
+    bindEvents() {
+      const d = this.dom;
+      for (const btn of d.themeButtons) {
+        btn.addEventListener("click", () => {
+          this.setTheme(btn.dataset.themeBtn || "system");
+        });
+      }
+
+      d.loginOpenBtn.addEventListener("click", () => this.openAdminLogin());
+      d.createOpenBtn.addEventListener("click", () => this.openCreateModal());
+      d.logoutBtn.addEventListener("click", () => void this.logout());
+
+      d.searchInput.addEventListener("input", () => {
+        this.search = d.searchInput.value;
+        d.searchClearBtn.hidden = this.search.length === 0;
+        this.onFilterChange();
+      });
+      d.searchClearBtn.addEventListener("click", () => {
+        this.search = "";
+        d.searchInput.value = "";
+        d.searchClearBtn.hidden = true;
+        this.onFilterChange();
+      });
+      d.categoryFilter.addEventListener("change", () => {
+        this.category = d.categoryFilter.value;
+        this.onFilterChange();
+      });
+      d.sortSelect.addEventListener("change", () => {
+        this.sort = d.sortSelect.value;
+        this.onFilterChange();
+      });
+      d.resetFiltersBtn.addEventListener("click", () => this.resetFilters());
+      d.emptyClearBtn.addEventListener("click", () => this.resetFilters());
+      d.loadMoreBtn.addEventListener("click", () => void this.loadMore());
+
+      d.detailOverlay.addEventListener("click", (evt) => {
+        if (evt.target === d.detailOverlay) this.closeItem();
+      });
+      d.detailCloseBtn.addEventListener("click", () => this.closeItem());
+      d.detailPrevBtn.addEventListener("click", () => this.prevModalImage());
+      d.detailNextBtn.addEventListener("click", () => this.nextModalImage());
+      d.detailStage.addEventListener(
+          "touchstart",
+          (evt) => this.onModalTouchStart(evt),
+          {passive: true},
+      );
+      d.detailStage.addEventListener(
+          "touchend",
+          (evt) => this.onModalTouchEnd(evt),
+          {passive: true},
+      );
+      d.detailAppendInput.addEventListener("change", (evt) => {
+        void this.appendPhotosToSelected(evt);
+      });
+      d.detailDeleteBtn.addEventListener("click", () => {
+        if (this.selectedItem) void this.removeItem(this.selectedItem.id);
+      });
+
+      d.loginOverlay.addEventListener("click", (evt) => {
+        if (evt.target === d.loginOverlay) {
+          this.showLogin = false;
+          this.syncOverlayVisibility();
+        }
+      });
+      d.loginCloseBtn.addEventListener("click", () => {
+        this.showLogin = false;
+        this.syncOverlayVisibility();
+      });
+      d.loginCancelBtn.addEventListener("click", () => {
+        this.showLogin = false;
+        this.syncOverlayVisibility();
+      });
+      d.loginForm.addEventListener("submit", (evt) => {
+        evt.preventDefault();
+        this.password = d.loginPass.value;
+        void this.login();
+      });
+
+      d.createOverlay.addEventListener("click", (evt) => {
+        if (evt.target === d.createOverlay) this.closeCreateModal();
+      });
+      d.createCloseBtn.addEventListener("click", () => this.closeCreateModal());
+      d.createCancelBtn.addEventListener("click", () => this.closeCreateModal());
+      d.createForm.addEventListener("submit", (evt) => {
+        evt.preventDefault();
+        void this.createItem();
+      });
+
+      d.dropzone.addEventListener("click", () => d.photoInput.click());
+      d.dropzone.addEventListener("dragover", (evt) => {
+        evt.preventDefault();
+        this.setDragging(true);
+      });
+      d.dropzone.addEventListener("dragleave", (evt) => {
+        evt.preventDefault();
+        this.setDragging(false);
+      });
+      d.dropzone.addEventListener("drop", (evt) => {
+        evt.preventDefault();
+        this.handleDrop(evt);
+      });
+      d.photoInput.addEventListener("change", (evt) => this.handleFileSelect(evt));
+      d.clearPhotosBtn.addEventListener("click", () => this.clearQueuedPhotos());
+
+      window.addEventListener("keydown", (evt) => this.handleKeydown(evt));
+    },
+
     setTheme(pref) {
       this.themePref = pref;
       localStorage.setItem("dd_theme", pref);
       applyTheme(pref);
+      this.syncThemeUi();
     },
 
-    formatDate,
-    formatBytes,
+    syncThemeUi() {
+      if (!this.dom) return;
+      for (const btn of this.dom.themeButtons) {
+        const active = btn.dataset.themeBtn === this.themePref;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", String(active));
+      }
+    },
+
+    syncAuthUi() {
+      if (!this.dom) return;
+      const loggedIn = Boolean(this.token);
+      this.dom.loginOpenBtn.hidden = loggedIn;
+      this.dom.adminActions.hidden = !loggedIn;
+      if (this.modalOpen && this.selectedItem) {
+        this.syncDetailAppendUi();
+        this.dom.detailDeleteBtn.hidden = !loggedIn;
+      }
+    },
+
+    syncOverlayVisibility() {
+      if (!this.dom) return;
+      this.dom.detailOverlay.hidden = !this.modalOpen;
+      this.dom.loginOverlay.hidden = !this.showLogin;
+      this.dom.createOverlay.hidden = !this.showCreate;
+    },
+
+    setError(scope, message) {
+      this.errorMsg = message;
+      if (!this.dom) return;
+      const targets = {
+        detail: this.dom.detailError,
+        login: this.dom.loginError,
+        create: this.dom.createError,
+      };
+      const el = targets[scope];
+      if (el) {
+        el.textContent = message;
+        el.hidden = !message;
+      }
+    },
 
     setupInfiniteScroll() {
-      this.$nextTick(() => {
-        const sentinel = this.$refs.scrollSentinel;
-        if (!sentinel || !("IntersectionObserver" in window)) return;
-        this.observer?.disconnect();
-        this.observer = new IntersectionObserver(
-            (entries) => {
-              if (
-                  entries[0]?.isIntersecting &&
-                  this.hasMore &&
-                  !this.loading &&
-                  !this.loadingMore
-              ) {
-                void this.loadMore();
-              }
-            },
-            {rootMargin: "420px"},
-        );
-        this.observer.observe(sentinel);
-      });
+      const sentinel = this.dom?.scrollSentinel ?? this.$refs.scrollSentinel;
+      if (!sentinel || !("IntersectionObserver" in window)) return;
+      this.observer?.disconnect();
+      this.observer = new IntersectionObserver(
+          (entries) => {
+            if (
+                entries[0]?.isIntersecting &&
+                this.hasMore &&
+                !this.loading &&
+                !this.loadingMore
+            ) {
+              void this.loadMore();
+            }
+          },
+          {rootMargin: "420px"},
+      );
+      this.observer.observe(sentinel);
     },
 
     async fetchStats() {
       try {
         this.stats = await apiJson("/api/stats");
+        this.syncStatsUi();
       } catch {
         // Non-critical summary stats
       }
+    },
+
+    syncStatsUi() {
+      if (!this.dom) return;
+      const count = this.stats.totalPhotos ?? 0;
+      this.dom.totalPhotosPill.hidden = count <= 0;
+      if (count > 0) {
+        this.dom.totalPhotosPill.textContent = `${count.toLocaleString()} indexed photos`;
+      }
+    },
+
+    syncGridAndStatsUi() {
+      if (!this.dom) return;
+      const d = this.dom;
+      const isInitialLoad = this.loading && this.items.length === 0;
+      const isEmpty = !this.loading && this.items.length === 0;
+
+      d.skeletonGrid.hidden = !isInitialLoad;
+      d.emptyState.hidden = !isEmpty;
+      d.emptyClearBtn.hidden = !(this.search || this.category);
+      d.itemsGrid.hidden = this.items.length === 0;
+
+      d.loadingLabel.hidden = !this.loading;
+      d.statsCounts.hidden = this.loading;
+      d.shownCount.textContent = this.items.length.toLocaleString();
+      d.totalCount.textContent = this.totalItems.toLocaleString();
+
+      d.queryMsPill.hidden = this.queryMs === null;
+      if (this.queryMs !== null) {
+        d.queryMsPill.textContent = `${this.queryMs} ms`;
+      }
+
+      d.resetFiltersBtn.hidden = !(
+          this.search ||
+          this.category ||
+          this.sort !== "newest"
+      );
+
+      d.loadMoreWrap.hidden = !this.hasMore;
+      d.loadMoreBtn.disabled = this.loadingMore;
+      d.loadMoreBtn.textContent = this.loadingMore
+          ? "Loading more items..."
+          : `Load More (${(this.totalItems - this.items.length).toLocaleString()} remaining)`;
+    },
+
+    buildCardElement(item) {
+      const hasImages = item.images.length > 0;
+      const activeIdx = this.cardIndex(item);
+
+      const carouselChildren = [];
+      if (hasImages) {
+        carouselChildren.push(
+            createEl("img", {
+              alt: `${item.title} — photo ${activeIdx + 1} of ${item.images.length}`,
+              decoding: "async",
+              loading: "lazy",
+              src: `/thumbs/${item.images[activeIdx]}`,
+            }),
+        );
+      } else {
+        carouselChildren.push(
+            createEl(
+                "div",
+                {className: "carousel-empty"},
+                createSvg("0 0 24 24", 1.5, [
+                  ["rect", {height: 14, rx: 2, width: 18, x: 3, y: 5}],
+                  ["circle", {cx: 8.5, cy: 10.5, r: 1.5}],
+                  ["path", {d: "m21 15-5-5L5 19"}],
+                ]),
+                createEl("span", {text: "No photo"}),
+            ),
+        );
+      }
+
+      if (item.images.length > 1) {
+        carouselChildren.push(
+            createEl("span", {
+              className: "photo-count-pill",
+              text: `${activeIdx + 1} / ${item.images.length}`,
+            }),
+        );
+
+        const prevBtn = createEl("button", {
+          "aria-label": "Previous image",
+          className: "carousel-btn",
+          type: "button",
+          text: "\u2039",
+        });
+        prevBtn.addEventListener("click", () => this.prevCardImage(item));
+
+        const dots = createEl(
+            "div",
+            {className: "dots"},
+            ...item.images.map((_, idx) => {
+              const dot = createEl("button", {
+                "aria-label": `View photo ${idx + 1}`,
+                className: idx === activeIdx ? "dot is-active" : "dot",
+                type: "button",
+              });
+              dot.addEventListener("click", () => this.setCardImage(item.id, idx));
+              return dot;
+            }),
+        );
+
+        const nextBtn = createEl("button", {
+          "aria-label": "Next image",
+          className: "carousel-btn",
+          type: "button",
+          text: "\u203a",
+        });
+        nextBtn.addEventListener("click", () => this.nextCardImage(item));
+
+        const controls = createEl(
+            "div",
+            {className: "carousel-controls"},
+            prevBtn,
+            dots,
+            nextBtn,
+        );
+        controls.addEventListener("click", (evt) => evt.stopPropagation());
+        carouselChildren.push(controls);
+      }
+
+      const carousel = createEl(
+          "div",
+          {className: "carousel"},
+          ...carouselChildren,
+      );
+      carousel.addEventListener(
+          "touchstart",
+          (evt) => this.onCardTouchStart(item.id, evt),
+          {passive: true},
+      );
+      carousel.addEventListener(
+          "touchend",
+          (evt) => this.onCardTouchEnd(item, evt),
+          {passive: true},
+      );
+
+      const body = createEl(
+          "div",
+          {className: "card-body"},
+          createEl(
+              "div",
+              {className: "card-top-row"},
+              createEl("span", {className: "badge", text: item.category}),
+              createEl("span", {
+                className: "card-date",
+                text: formatDate(item.created_at),
+              }),
+          ),
+          createEl("h2", {className: "card-title", text: item.title}),
+          createEl("p", {className: "card-desc", text: item.description}),
+          createEl(
+              "div",
+              {className: "card-meta"},
+              createSvg("0 0 24 24", 2, [
+                ["path", {d: "M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10z"}],
+                ["circle", {cx: 12, cy: 11, r: 2.2}],
+              ]),
+              createEl("span", {text: item.location}),
+          ),
+      );
+
+      const card = createEl("article", {className: "card"}, carousel, body);
+      card.addEventListener("click", (evt) => this.openItem(item, evt));
+      return card;
+    },
+
+    syncCardCarousel(itemId) {
+      const card = this.cardEls.get(itemId);
+      const item = this.items.find((it) => it.id === itemId);
+      if (!card || !item || item.images.length === 0) return;
+
+      const idx = this.cardIndex(item);
+      const img = card.querySelector(".carousel > img");
+      if (img) {
+        img.src = `/thumbs/${item.images[idx]}`;
+        img.alt = `${item.title} — photo ${idx + 1} of ${item.images.length}`;
+      }
+      const pill = card.querySelector(".photo-count-pill");
+      if (pill) {
+        pill.textContent = `${idx + 1} / ${item.images.length}`;
+      }
+      const dots = card.querySelectorAll(".dot");
+      dots.forEach((dot, i) => dot.classList.toggle("is-active", i === idx));
+    },
+
+    replaceCardInDom(item) {
+      const existing = this.cardEls.get(item.id);
+      if (!existing || !this.dom) return;
+      const next = this.buildCardElement(item);
+      this.cardEls.set(item.id, next);
+      existing.replaceWith(next);
+    },
+
+    removeCardFromDom(id) {
+      const card = this.cardEls.get(id);
+      if (card) {
+        card.remove();
+        this.cardEls.delete(id);
+      }
+    },
+
+    renderGridItems(itemsToRender, reset) {
+      if (!this.dom) return;
+      if (reset) {
+        this.cardEls.clear();
+        this.dom.itemsGrid.replaceChildren();
+      }
+      if (itemsToRender.length === 0) return;
+      const frag = document.createDocumentFragment();
+      for (const item of itemsToRender) {
+        const card = this.buildCardElement(item);
+        this.cardEls.set(item.id, card);
+        frag.appendChild(card);
+      }
+      this.dom.itemsGrid.appendChild(frag);
     },
 
     async fetchItems(reset = true) {
@@ -114,6 +585,7 @@ function dolphinDrop() {
       } else {
         this.loadingMore = true;
       }
+      this.syncGridAndStatsUi();
 
       const params = new URLSearchParams({
         q: this.search.trim(),
@@ -128,16 +600,20 @@ function dolphinDrop() {
           signal: this.fetchController?.signal,
         });
 
+        let appended = [];
         if (reset) {
           this.items = data.items;
+          appended = data.items;
         } else {
           const seen = new Set(this.items.map((x) => x.id));
-          this.items.push(...data.items.filter((x) => !seen.has(x.id)));
+          appended = data.items.filter((x) => !seen.has(x.id));
+          this.items.push(...appended);
         }
 
         this.totalItems = data.total;
         this.hasMore = data.hasMore;
         this.queryMs = data.queryMs;
+        this.renderGridItems(appended, reset);
       } catch (err) {
         if (err?.name !== "AbortError") {
           this.errorMsg = err?.message ?? "Failed to load listings";
@@ -145,6 +621,7 @@ function dolphinDrop() {
       } finally {
         this.loading = false;
         this.loadingMore = false;
+        this.syncGridAndStatsUi();
       }
     },
 
@@ -165,22 +642,197 @@ function dolphinDrop() {
       this.search = "";
       this.category = "";
       this.sort = "newest";
+      if (this.dom) {
+        this.dom.searchInput.value = "";
+        this.dom.searchClearBtn.hidden = true;
+        this.dom.categoryFilter.value = "";
+        this.dom.sortSelect.value = "newest";
+      }
       void this.fetchItems(true);
+    },
+
+    renderDetailModal() {
+      if (!this.dom || !this.selectedItem) return;
+      const d = this.dom;
+      const item = this.selectedItem;
+      const imgs = item.images ?? [];
+      const hasImages = imgs.length > 0;
+      const multi = imgs.length > 1;
+
+      d.detailCategory.textContent = item.category;
+      d.detailDate.textContent = `Logged ${formatDate(item.created_at)}`;
+      d.detailTitle.textContent = item.title;
+      d.detailLocation.textContent = item.location;
+      d.detailDescription.textContent = item.description;
+
+      d.detailCarousel.hidden = !hasImages;
+      d.detailPrevBtn.hidden = !multi;
+      d.detailNextBtn.hidden = !multi;
+      d.detailThumbs.hidden = !multi;
+
+      d.detailThumbs.replaceChildren();
+      if (multi) {
+        const frag = document.createDocumentFragment();
+        imgs.forEach((img, idx) => {
+          const btn = createEl(
+              "button",
+              {
+                "aria-label": `Select photo ${idx + 1}`,
+                className:
+                    idx === this.modalIndex
+                        ? "modal-thumb-btn is-active"
+                        : "modal-thumb-btn",
+                type: "button",
+              },
+              createEl("img", {
+                alt: `${item.title} thumbnail ${idx + 1}`,
+                loading: "lazy",
+                src: `/thumbs/${img}`,
+              }),
+          );
+          btn.addEventListener("click", () => this.setModalImage(idx));
+          frag.appendChild(btn);
+        });
+        d.detailThumbs.appendChild(frag);
+      }
+
+      this.syncModalPhoto();
+      this.syncDetailAppendUi();
+      d.detailDeleteBtn.hidden = !this.token;
+    },
+
+    syncModalPhoto() {
+      if (!this.dom || !this.selectedItem) return;
+      const d = this.dom;
+      const imgs = this.selectedItem.images ?? [];
+      const active = this.activeModalImage();
+
+      d.detailImg.src = active ? `/uploads/${active}` : "";
+      d.detailImg.alt = imgs.length
+          ? `${this.selectedItem.title} — photo ${this.modalIndex + 1} of ${imgs.length}`
+          : "";
+      d.detailCounter.textContent = `Photo ${this.modalIndex + 1} of ${imgs.length}`;
+
+      d.detailFullLink.hidden = !active;
+      d.detailFullLink.href = active ? `/uploads/${active}` : "#";
+
+      const thumbBtns = d.detailThumbs.querySelectorAll(".modal-thumb-btn");
+      thumbBtns.forEach((btn, i) => {
+        btn.classList.toggle("is-active", i === this.modalIndex);
+      });
+    },
+
+    syncDetailAppendUi() {
+      if (!this.dom || !this.selectedItem) return;
+      const d = this.dom;
+      const count = this.selectedItem.images?.length ?? 0;
+      const slots = Math.max(0, this.maxPhotos - count);
+      d.detailAppendWrap.hidden = !this.token || slots === 0;
+      d.detailSlotsLeft.textContent = String(slots);
+      d.detailAppendInput.disabled = this.isAppendingPhotos;
+      d.detailAppendStatus.hidden = !this.isAppendingPhotos;
+    },
+
+    syncUploaderUi() {
+      if (!this.dom) return;
+      const d = this.dom;
+      const count = this.photoPreviews.length;
+      d.clearPhotosBtn.hidden = count === 0;
+      d.dropzoneSub.textContent = `${count} / ${this.maxPhotos} selected · JPEG, PNG, or WebP`;
+      d.previewGrid.hidden = count === 0;
+
+      d.previewGrid.replaceChildren();
+      if (count === 0) return;
+
+      const frag = document.createDocumentFragment();
+      this.photoPreviews.forEach((photo, idx) => {
+        const leftBtn = createEl("button", {
+          "aria-label": "Move photo left",
+          className: "preview-act-btn",
+          disabled: idx === 0,
+          type: "button",
+          text: "\u2039",
+        });
+        leftBtn.addEventListener("click", (evt) => {
+          evt.stopPropagation();
+          this.moveQueuedPhoto(idx, -1);
+        });
+
+        const rightBtn = createEl("button", {
+          "aria-label": "Move photo right",
+          className: "preview-act-btn",
+          disabled: idx === count - 1,
+          type: "button",
+          text: "\u203a",
+        });
+        rightBtn.addEventListener("click", (evt) => {
+          evt.stopPropagation();
+          this.moveQueuedPhoto(idx, 1);
+        });
+
+        const removeBtn = createEl("button", {
+          "aria-label": "Remove photo",
+          className: "preview-act-btn is-remove",
+          type: "button",
+          text: "\u00d7",
+        });
+        removeBtn.addEventListener("click", (evt) => {
+          evt.stopPropagation();
+          this.removeQueuedPhoto(idx);
+        });
+
+        const card = createEl(
+            "div",
+            {className: "preview-card"},
+            createEl("img", {alt: photo.name, src: photo.url}),
+            createEl("span", {
+              className: "preview-badge",
+              text: idx === 0 ? "Cover" : `#${idx + 1}`,
+            }),
+            createEl("div", {className: "preview-actions"}, leftBtn, rightBtn, removeBtn),
+            createEl("div", {
+              className: "preview-meta",
+              text: formatBytes(photo.size),
+            }),
+        );
+        frag.appendChild(card);
+      });
+      d.previewGrid.appendChild(frag);
+    },
+
+    syncCreateSubmitUi() {
+      if (!this.dom) return;
+      const d = this.dom;
+      d.uploadProgressWrap.hidden = !this.isSubmitting;
+      d.uploadProgressBar.value = this.uploadProgress;
+      d.uploadProgressLabel.textContent =
+          this.uploadProgress < 100
+              ? `Uploading (${this.uploadProgress}%)...`
+              : "Processing & compressing images...";
+      d.createCancelBtn.disabled = this.isSubmitting;
+      d.createSubmitBtn.disabled = this.isSubmitting;
+      d.createSubmitBtn.textContent = this.isSubmitting
+          ? "Posting..."
+          : "Post Listing";
     },
 
     openItem(item, event) {
       clearTimeout(this.modalCloseTimer);
-      this.errorMsg = "";
+      this.setError("detail", "");
       this.lastCardEl = event?.currentTarget ?? null;
       const cardRect = this.lastCardEl?.getBoundingClientRect?.() ?? null;
       this.selectedItem = item;
       this.modalIndex = this.cardIndex(item);
       this.modalOpen = true;
+      this.renderDetailModal();
+      this.syncOverlayVisibility();
       this.scrollThumbIntoView();
 
       this.$nextTick(() => {
         const sheet =
-            this.$refs.detailSheet ?? document.querySelector(".sheet-lg");
+            this.dom?.detailSheet ??
+            this.$refs.detailSheet ??
+            document.querySelector(".sheet-lg");
         animateDetailSheet(sheet, cardRect, true);
       });
     },
@@ -188,16 +840,19 @@ function dolphinDrop() {
     closeItem() {
       if (!this.modalOpen) return;
       clearTimeout(this.modalCloseTimer);
-      this.errorMsg = "";
+      this.setError("detail", "");
 
       const sheet =
-          this.$refs.detailSheet ?? document.querySelector(".sheet-lg");
+          this.dom?.detailSheet ??
+          this.$refs.detailSheet ??
+          document.querySelector(".sheet-lg");
       const cardRect = this.lastCardEl?.getBoundingClientRect?.() ?? null;
       animateDetailSheet(sheet, cardRect, false);
 
       this.modalOpen = false;
       this.modalCloseTimer = setTimeout(() => {
         if (!this.modalOpen) {
+          this.syncOverlayVisibility();
           this.selectedItem = null;
           this.lastCardEl = null;
         }
@@ -224,12 +879,13 @@ function dolphinDrop() {
         if (this.showLogin) {
           event.preventDefault?.();
           this.showLogin = false;
+          this.syncOverlayVisibility();
         }
       }
     },
 
     async login() {
-      this.errorMsg = "";
+      this.setError("login", "");
       try {
         const data = await apiJson("/api/login", {
           method: "POST",
@@ -239,19 +895,22 @@ function dolphinDrop() {
         this.token = data.token;
         sessionStorage.setItem("dd_token", data.token);
         this.password = "";
+        if (this.dom?.loginPass) this.dom.loginPass.value = "";
         this.showLogin = false;
+        this.syncAuthUi();
+        this.syncOverlayVisibility();
       } catch (err) {
-        this.errorMsg = err?.message ?? "Login failed";
+        this.setError("login", err?.message ?? "Login failed");
       }
     },
 
     openAdminLogin() {
-      this.errorMsg = "";
+      this.setError("login", "");
       this.showLogin = true;
+      this.syncOverlayVisibility();
       this.$nextTick(() => {
-        const input = /** @type {HTMLInputElement | null} */ (
-            document.getElementById("pass")
-        );
+        const input =
+            this.dom?.loginPass ?? document.getElementById("pass");
         input?.focus();
         input?.select();
       });
@@ -261,6 +920,7 @@ function dolphinDrop() {
       const activeToken = this.token;
       this.token = "";
       sessionStorage.removeItem("dd_token");
+      this.syncAuthUi();
       if (activeToken) {
         await apiJson("/api/logout", {
           method: "POST",
@@ -271,14 +931,32 @@ function dolphinDrop() {
     },
 
     openCreateModal() {
-      this.errorMsg = "";
+      this.setError("create", "");
       this.showCreate = true;
+      this.syncOverlayVisibility();
+      this.syncUploaderUi();
+      this.syncCreateSubmitUi();
+    },
+
+    setDragging(active) {
+      this.isDragging = active;
+      this.dom?.dropzone?.classList.toggle("is-dragover", active);
     },
 
     closeCreateModal() {
       if (this.isSubmitting) return;
       this.showCreate = false;
-      this.isDragging = false;
+      this.setDragging(false);
+      this.syncOverlayVisibility();
     },
   };
+}
+
+if (
+    typeof document !== "undefined" &&
+    typeof document.addEventListener === "function"
+) {
+  document.addEventListener("DOMContentLoaded", () => {
+    void dolphinDrop().init();
+  });
 }

@@ -27,9 +27,12 @@ afterAll(async () => {
 });
 
 describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => {
-    test("serves HTML/CSS/JS assets with strict security headers", async () => {
+    test("serves HTML/CSS/JS and branding assets with strict security headers", async () => {
         for (const path of [
             "/",
+            "/favicon.ico",
+            "/images/favicon.png",
+            "/images/lemoyne-logo.svg",
             "/styles/tokens.css",
             "/styles/layout.css",
             "/styles/cards.css",
@@ -51,9 +54,12 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
 
             const csp = res.headers.get("content-security-policy") ?? "";
             expect(csp).toContain("default-src 'self'");
+            expect(csp).toContain("script-src 'self'");
             expect(csp).toContain("object-src 'none'");
             expect(csp).toContain("frame-ancestors 'none'");
             expect(csp).not.toContain("'unsafe-inline'");
+            expect(csp).not.toContain("'unsafe-eval'");
+            expect(csp).not.toContain("cdn.jsdelivr.net");
         }
     });
 
@@ -61,6 +67,7 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
         const paths = [
             "/uploads/..%2Flost_and_found.sqlite",
             "/thumbs/..%2Flost_and_found.sqlite",
+            "/images/..%2Findex.html",
             "/uploads/..jpg",
             "/uploads/not-a-jpg.png",
             "/thumbs/not-a-jpg.png",

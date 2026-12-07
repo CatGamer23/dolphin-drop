@@ -30,21 +30,24 @@ header {
     gap: 0.75rem;
 }
 
-.brand-mark {
-    width: 40px;
-    height: 40px;
-    border-radius: 10px;
-    display: grid;
-    place-items: center;
-    background: rgba(255, 255, 255, 0.12);
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    color: var(--brand-gold);
+.brand-logo {
+    height: 38px;
+    width: auto;
+    display: block;
     flex-shrink: 0;
 }
 
-.brand-mark svg {
-    width: 22px;
-    height: 22px;
+.brand-divider {
+    width: 1px;
+    height: 30px;
+    background: rgba(255, 255, 255, 0.28);
+    flex-shrink: 0;
+}
+
+@media (max-width: 560px) {
+    .brand-logo {
+        height: 30px;
+    }
 }
 
 .brand h1 {

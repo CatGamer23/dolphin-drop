@@ -7,9 +7,16 @@ const insertStmt = db.prepare(
 
 const upsertStmt = db.prepare(
     `INSERT OR
-     REPLACE INTO items (id, title, category, location, description, status, images_json, created_at)
+     REPLACE
+     INTO items (id, title, category, location, description, status, images_json, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 );
+
+const updateImagesStmt = db.prepare(
+    "UPDATE items SET images_json = ? WHERE id = ?",
+);
+
+const deleteByIdStmt = db.prepare("DELETE FROM items WHERE id = ?");
 
 function bindItemArgs(item: ItemRecord) {
     return [
@@ -29,10 +36,7 @@ export function insertItem(item: ItemRecord): void {
 }
 
 export function updateItemImages(id: string, images: string[]): void {
-    db.query("UPDATE items SET images_json = ? WHERE id = ?").run(
-        JSON.stringify(images),
-        id,
-    );
+    updateImagesStmt.run(JSON.stringify(images), id);
 }
 
 export const insertItemsBulk = db.transaction((items: ItemRecord[]) => {
@@ -42,5 +46,5 @@ export const insertItemsBulk = db.transaction((items: ItemRecord[]) => {
 });
 
 export function deleteItemById(id: string): void {
-    db.query("DELETE FROM items WHERE id = ?").run(id);
+    deleteByIdStmt.run(id);
 }

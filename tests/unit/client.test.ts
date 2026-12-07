@@ -93,18 +93,17 @@ function loadClientApp(
     return {vm, mockDoc, dataset, localStorage, sessionStorage, revokedUrls};
 }
 
-describe("client HTML, CSS, Alpine correctness, animations, and state logic", () => {
-    test("every x-if and x-for in index.html is strictly on a <template> tag", () => {
-        const directiveTags = [
-            ...html.matchAll(/<([a-zA-Z0-9-]+)\b[^>]*\b(?:x-if|x-for)=/g),
-        ];
-        expect(directiveTags.length).toBeGreaterThan(0);
-        for (const match of directiveTags) {
-            expect(match[1]).toBe("template");
-        }
+describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
+    test("index.html uses zero external JS/CDN frameworks and includes Le Moyne branding", () => {
+        expect(html).not.toContain("alpinejs");
+        expect(html).not.toMatch(/\bx-(?:data|if|for|show|model|text|cloak)=/);
+        expect(html).not.toMatch(/https?:\/\//i);
+        expect(html).toContain('href="/favicon.ico"');
+        expect(html).toContain('href="/images/favicon.png"');
+        expect(html).toContain('src="/images/lemoyne-logo.svg"');
     });
 
-    test("index.html adheres to strict CSP and zero-axios dependencies", () => {
+    test("index.html adheres to strict CSP with zero inline scripts, styles, or handlers", () => {
         expect(html).not.toContain("axios");
         // No inline <script> bodies
         const scriptTags = [
@@ -113,8 +112,9 @@ describe("client HTML, CSS, Alpine correctness, animations, and state logic", ()
         for (const [, , body] of scriptTags) {
             expect(body?.trim()).toBe("");
         }
-        // No style="" or :style="" bindings
+        // No style="", :style="", or inline on*="" event handlers
         expect(html).not.toMatch(/\s:?style=/i);
+        expect(html).not.toMatch(/\son[a-z]+=/i);
         expect(html).toMatch(/<script\b[^>]*src="\/scripts\/app\.js"[^>]*>/i);
         expect(html).toMatch(/<link\b[^>]*href="\/styles\/tokens\.css"[^>]*>/i);
         expect(html).toContain('class="progress-bar"');

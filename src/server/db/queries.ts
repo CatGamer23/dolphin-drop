@@ -1,10 +1,10 @@
 import {
-  db,
-  type ItemRecord,
-  type ItemRow,
-  type QueryItemsParams,
-  type QueryItemsResult,
-  type SortOrder,
+    db,
+    type ItemRecord,
+    type ItemRow,
+    type QueryItemsParams,
+    type QueryItemsResult,
+    type SortOrder,
 } from "./connection";
 
 const LIKE_CONDITION =

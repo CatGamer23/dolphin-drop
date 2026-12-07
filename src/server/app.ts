@@ -75,5 +75,10 @@ export function startServer(port = PORT) {
             const response = await routeRequest(req, server);
             return withSecurityHeaders(response);
         },
+        error() {
+            return withSecurityHeaders(
+                new Response("Internal server error", {status: 500}),
+            );
+        },
     });
 }

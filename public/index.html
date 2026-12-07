@@ -4,6 +4,8 @@
     <meta charset="UTF-8"/>
     <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
     <title>Dolphin Drop — Campus Safety Lost &amp; Found</title>
+    <link href="/favicon.ico" rel="icon" sizes="any"/>
+    <link href="/images/favicon.png" rel="icon" sizes="100x100" type="image/png"/>
     <script src="/scripts/app.js"></script>
     <link href="/styles/tokens.css" rel="stylesheet"/>
     <link href="/styles/layout.css" rel="stylesheet"/>
@@ -12,38 +14,31 @@
     <script defer src="/scripts/api.js"></script>
     <script defer src="/scripts/carousel.js"></script>
     <script defer src="/scripts/uploader.js"></script>
-    <script
-            defer
-            src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"
-    ></script>
 </head>
-<body
-        @keydown.window="handleKeydown($event)"
-        x-data="dolphinDrop()"
-        x-init="init()"
->
+<body>
 <header>
     <div class="header-inner">
         <div class="brand">
-            <div aria-hidden="true" class="brand-mark">
-                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path d="M12 2L4 5.5v6.2c0 5.1 3.4 9.7 8 10.8 4.6-1.1 8-5.7 8-10.8V5.5L12 2z"/>
-                    <path d="M9.5 12.2l1.8 1.8 3.6-4"/>
-                </svg>
-            </div>
+            <img
+                    alt="Le Moyne College"
+                    class="brand-logo"
+                    height="38"
+                    src="/images/lemoyne-logo.svg"
+                    width="132"
+            />
+            <div aria-hidden="true" class="brand-divider"></div>
             <div>
                 <h1>Dolphin Drop</h1>
-                <p>Le Moyne Campus Safety — Lost &amp; Found</p>
+                <p>Campus Safety — Lost &amp; Found</p>
             </div>
         </div>
 
         <div class="toolbar">
             <div aria-label="Theme mode" class="theme-switcher" role="group">
                 <button
-                        :class="{ 'is-active': themePref === 'light' }"
-                        @click="setTheme('light')"
                         aria-label="Light mode"
                         class="theme-btn"
+                        data-theme-btn="light"
                         title="Light mode"
                         type="button"
                 >
@@ -54,10 +49,9 @@
                     <span>Light</span>
                 </button>
                 <button
-                        :class="{ 'is-active': themePref === 'dark' }"
-                        @click="setTheme('dark')"
                         aria-label="Dark mode"
                         class="theme-btn"
+                        data-theme-btn="dark"
                         title="Dark mode"
                         type="button"
                 >
@@ -67,10 +61,9 @@
                     <span>Dark</span>
                 </button>
                 <button
-                        :class="{ 'is-active': themePref === 'system' }"
-                        @click="setTheme('system')"
                         aria-label="Match system theme"
                         class="theme-btn"
+                        data-theme-btn="system"
                         title="Match system theme"
                         type="button"
                 >
@@ -82,21 +75,17 @@
                 </button>
             </div>
 
-            <template x-if="!token">
-                <button @click="openAdminLogin()" class="btn-ghost" type="button">
-                    Admin Login
+            <button class="btn-ghost" id="login-open-btn" type="button">
+                Admin Login
+            </button>
+            <div class="admin-actions" hidden id="admin-actions">
+                <button class="btn-gold" id="create-open-btn" type="button">
+                    + Add Item
                 </button>
-            </template>
-            <template x-if="token">
-                <div class="admin-actions">
-                    <button @click="openCreateModal()" class="btn-gold" type="button">
-                        + Add Item
-                    </button>
-                    <button @click="logout()" class="btn-ghost" type="button">
-                        Logout
-                    </button>
-                </div>
-            </template>
+                <button class="btn-ghost" id="logout-btn" type="button">
+                    Logout
+                </button>
+            </div>
         </div>
     </div>
 </header>
@@ -118,41 +107,28 @@
                 </svg>
                 <label class="sr-only" for="search-input">Search listings</label>
                 <input
-                        @input="onFilterChange()"
                         class="search-input"
                         id="search-input"
                         maxlength="120"
                         placeholder="Search items, locations, or notes..."
                         type="search"
-                        x-model="search"
                 />
                 <button
-                        @click="search = ''; onFilterChange()"
                         aria-label="Clear search"
                         class="search-clear"
+                        hidden
+                        id="search-clear-btn"
                         type="button"
-                        x-show="search.length > 0"
                 >
                     &times;
                 </button>
             </div>
 
-            <select
-                    @change="onFilterChange()"
-                    aria-label="Filter by category"
-                    x-model="category"
-            >
+            <select aria-label="Filter by category" id="category-filter">
                 <option value="">All Categories</option>
-                <template :key="cat" x-for="cat in categories">
-                    <option :value="cat" x-text="cat"></option>
-                </template>
             </select>
 
-            <select
-                    @change="onFilterChange()"
-                    aria-label="Sort listings"
-                    x-model="sort"
-            >
+            <select aria-label="Sort listings" id="sort-select">
                 <option value="newest">Newest First</option>
                 <option value="oldest">Oldest First</option>
                 <option value="most_photos">Most Photos</option>
@@ -161,336 +137,211 @@
 
         <div class="stats-bar">
             <div class="stats-summary">
-            <span x-show="!loading">
-              Showing <strong x-text="items.length.toLocaleString()"></strong> of
-              <strong x-text="totalItems.toLocaleString()"></strong> listings
-            </span>
-                <span x-show="loading">Loading listings...</span>
-                <span
-                        class="stat-pill"
-                        x-show="queryMs !== null"
-                        x-text="`${queryMs} ms`"
-                ></span>
-                <span
-                        class="stat-pill"
-                        x-show="stats.totalPhotos > 0"
-                        x-text="`${stats.totalPhotos.toLocaleString()} indexed photos`"
-                ></span>
+                <span hidden id="stats-counts">
+                    Showing <strong id="shown-count">0</strong> of
+                    <strong id="total-count">0</strong> listings
+                </span>
+                <span id="loading-label">Loading listings...</span>
+                <span class="stat-pill" hidden id="query-ms-pill"></span>
+                <span class="stat-pill" hidden id="total-photos-pill"></span>
             </div>
 
-            <button
-                    @click="resetFilters()"
-                    class="btn-link"
-                    type="button"
-                    x-show="search || category || sort !== 'newest'"
-            >
+            <button class="btn-link" hidden id="reset-filters-btn" type="button">
                 Reset filters
             </button>
         </div>
     </section>
 
     <!-- Initial loading skeletons -->
-    <section class="grid" x-show="loading && items.length === 0">
-        <template :key="n" x-for="n in 8">
-            <div aria-hidden="true" class="card skeleton-card">
-                <div class="skeleton-media"></div>
-                <div class="card-body">
-                    <div class="skeleton-line short"></div>
-                    <div class="skeleton-line"></div>
-                    <div class="skeleton-line medium"></div>
-                </div>
+    <section class="grid" id="skeleton-grid">
+        <div aria-hidden="true" class="card skeleton-card">
+            <div class="skeleton-media"></div>
+            <div class="card-body">
+                <div class="skeleton-line short"></div>
+                <div class="skeleton-line"></div>
+                <div class="skeleton-line medium"></div>
             </div>
-        </template>
+        </div>
+        <div aria-hidden="true" class="card skeleton-card">
+            <div class="skeleton-media"></div>
+            <div class="card-body">
+                <div class="skeleton-line short"></div>
+                <div class="skeleton-line"></div>
+                <div class="skeleton-line medium"></div>
+            </div>
+        </div>
+        <div aria-hidden="true" class="card skeleton-card">
+            <div class="skeleton-media"></div>
+            <div class="card-body">
+                <div class="skeleton-line short"></div>
+                <div class="skeleton-line"></div>
+                <div class="skeleton-line medium"></div>
+            </div>
+        </div>
+        <div aria-hidden="true" class="card skeleton-card">
+            <div class="skeleton-media"></div>
+            <div class="card-body">
+                <div class="skeleton-line short"></div>
+                <div class="skeleton-line"></div>
+                <div class="skeleton-line medium"></div>
+            </div>
+        </div>
+        <div aria-hidden="true" class="card skeleton-card">
+            <div class="skeleton-media"></div>
+            <div class="card-body">
+                <div class="skeleton-line short"></div>
+                <div class="skeleton-line"></div>
+                <div class="skeleton-line medium"></div>
+            </div>
+        </div>
+        <div aria-hidden="true" class="card skeleton-card">
+            <div class="skeleton-media"></div>
+            <div class="card-body">
+                <div class="skeleton-line short"></div>
+                <div class="skeleton-line"></div>
+                <div class="skeleton-line medium"></div>
+            </div>
+        </div>
+        <div aria-hidden="true" class="card skeleton-card">
+            <div class="skeleton-media"></div>
+            <div class="card-body">
+                <div class="skeleton-line short"></div>
+                <div class="skeleton-line"></div>
+                <div class="skeleton-line medium"></div>
+            </div>
+        </div>
+        <div aria-hidden="true" class="card skeleton-card">
+            <div class="skeleton-media"></div>
+            <div class="card-body">
+                <div class="skeleton-line short"></div>
+                <div class="skeleton-line"></div>
+                <div class="skeleton-line medium"></div>
+            </div>
+        </div>
     </section>
 
     <!-- Empty state -->
-    <section class="empty-state" x-cloak x-show="!loading && items.length === 0">
+    <section class="empty-state" hidden id="empty-state">
         <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
             <circle cx="11" cy="11" r="8"/>
             <path d="m21 21-4.35-4.35"/>
         </svg>
         <h2>No matching listings</h2>
         <p>Try a different keyword, clear the category filter, or check back later.</p>
-        <button
-                @click="resetFilters()"
-                class="btn-neutral"
-                type="button"
-                x-show="search || category"
-        >
+        <button class="btn-neutral" hidden id="empty-clear-btn" type="button">
             Clear Filters
         </button>
     </section>
 
-    <section class="grid" x-show="items.length > 0">
-        <template :key="item.id" x-for="item in items">
-            <article @click="openItem(item, $event)" class="card">
-                <div
-                        @touchend.passive="onCardTouchEnd(item, $event)"
-                        @touchstart.passive="onCardTouchStart(item.id, $event)"
-                        class="carousel"
-                >
-                    <template x-if="item.images.length > 0">
-                        <img
-                                :alt="`${item.title} — photo ${cardIndex(item) + 1} of ${item.images.length}`"
-                                :src="`/thumbs/${item.images[cardIndex(item)]}`"
-                                alt=""
-                                decoding="async"
-                                loading="lazy"
-                        />
-                    </template>
-                    <template x-if="item.images.length === 0">
-                        <div class="carousel-empty">
-                            <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
-                                <rect height="14" rx="2" width="18" x="3" y="5"/>
-                                <circle cx="8.5" cy="10.5" r="1.5"/>
-                                <path d="m21 15-5-5L5 19"/>
-                            </svg>
-                            <span>No photo</span>
-                        </div>
-                    </template>
+    <section class="grid" hidden id="items-grid"></section>
 
-                    <template x-if="item.images.length > 1">
-                <span
-                        class="photo-count-pill"
-                        x-text="`${cardIndex(item) + 1} / ${item.images.length}`"
-                ></span>
-                    </template>
-
-                    <template x-if="item.images.length > 1">
-                        <div @click.stop class="carousel-controls">
-                            <button
-                                    @click="prevCardImage(item)"
-                                    aria-label="Previous image"
-                                    class="carousel-btn"
-                                    type="button"
-                            >
-                                &#8249;
-                            </button>
-                            <div class="dots">
-                                <template :key="`${item.id}-${idx}`" x-for="(img, idx) in item.images">
-                                    <button
-                                            :aria-label="`View photo ${idx + 1}`"
-                                            :class="{ 'is-active': idx === cardIndex(item) }"
-                                            @click="setCardImage(item.id, idx)"
-                                            class="dot"
-                                            type="button"
-                                    ></button>
-                                </template>
-                            </div>
-                            <button
-                                    @click="nextCardImage(item)"
-                                    aria-label="Next image"
-                                    class="carousel-btn"
-                                    type="button"
-                            >
-                                &#8250;
-                            </button>
-                        </div>
-                    </template>
-                </div>
-
-                <div class="card-body">
-                    <div class="card-top-row">
-                        <span class="badge" x-text="item.category"></span>
-                        <span class="card-date" x-text="formatDate(item.created_at)"></span>
-                    </div>
-                    <h2 class="card-title" x-text="item.title"></h2>
-                    <p class="card-desc" x-text="item.description"></p>
-                    <div class="card-meta">
-                        <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                            <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10z"/>
-                            <circle cx="12" cy="11" r="2.2"/>
-                        </svg>
-                        <span x-text="item.location"></span>
-                    </div>
-                </div>
-            </article>
-        </template>
-    </section>
-
-    <div class="load-more-wrap" x-cloak x-show="hasMore">
-        <div aria-hidden="true" class="scroll-sentinel" x-ref="scrollSentinel"></div>
-        <button
-                :disabled="loadingMore"
-                @click="loadMore()"
-                class="btn-neutral load-more-btn"
-                type="button"
-        >
-            <span x-show="!loadingMore"
-                  x-text="`Load More (${(totalItems - items.length).toLocaleString()} remaining)`"></span>
-            <span x-show="loadingMore">Loading more items...</span>
+    <div class="load-more-wrap" hidden id="load-more-wrap">
+        <div aria-hidden="true" class="scroll-sentinel" id="scroll-sentinel"></div>
+        <button class="btn-neutral load-more-btn" id="load-more-btn" type="button">
+            Load More
         </button>
     </div>
 </main>
 
 <!-- Near-fullscreen inspection overlay -->
-<div
-        @click.self="closeItem()"
-        class="overlay"
-        x-cloak
-        x-show="modalOpen"
-        x-transition.opacity.duration.220ms
->
-    <template x-if="selectedItem">
-        <div class="sheet sheet-lg" x-ref="detailSheet">
-            <div class="sheet-header">
-                <div class="sheet-header-meta">
-                    <span class="badge" x-text="selectedItem?.category ?? ''"></span>
-                    <span class="card-date" x-text="`Logged ${formatDate(selectedItem?.created_at)}`"></span>
-                </div>
-                <button
-                        @click="closeItem()"
-                        class="btn-neutral"
-                        type="button"
-                >
-                    Close
-                </button>
-            </div>
-
-            <div class="modal-carousel" x-show="(selectedItem?.images?.length ?? 0) > 0">
-                <div
-                        @touchend.passive="onModalTouchEnd($event)"
-                        @touchstart.passive="onModalTouchStart($event)"
-                        class="modal-stage"
-                >
-                    <img
-                            :alt="selectedItem ? `${selectedItem.title} — photo ${modalIndex + 1} of ${selectedItem.images.length}` : ''"
-                            :src="activeModalImage() ? `/uploads/${activeModalImage()}` : ''"
-                            alt=""
-                            class="detail-img"
-                    />
-
-                    <template x-if="(selectedItem?.images?.length ?? 0) > 1">
-                        <button
-                                @click="prevModalImage()"
-                                aria-label="Previous photo"
-                                class="stage-nav stage-prev"
-                                type="button"
-                        >
-                            &#8249;
-                        </button>
-                    </template>
-                    <template x-if="(selectedItem?.images?.length ?? 0) > 1">
-                        <button
-                                @click="nextModalImage()"
-                                aria-label="Next photo"
-                                class="stage-nav stage-next"
-                                type="button"
-                        >
-                            &#8250;
-                        </button>
-                    </template>
-
-                    <span
-                            class="stage-counter"
-                            x-text="`Photo ${modalIndex + 1} of ${selectedItem?.images?.length ?? 0}`"
-                    ></span>
-                </div>
-
-                <div
-                        class="modal-thumbs"
-                        x-ref="modalThumbs"
-                        x-show="(selectedItem?.images?.length ?? 0) > 1"
-                >
-                    <template :key="`modal-thumb-${selectedItem?.id}-${idx}`"
-                              x-for="(img, idx) in (selectedItem?.images ?? [])">
-                        <button
-                                :aria-label="`Select photo ${idx + 1}`"
-                                :class="{ 'is-active': idx === modalIndex }"
-                                @click="setModalImage(idx)"
-                                class="modal-thumb-btn"
-                                type="button"
-                        >
-                            <img
-                                    :alt="`${selectedItem?.title ?? ''} thumbnail ${idx + 1}`"
-                                    :src="`/thumbs/${img}`"
-                                    alt=""
-                                    loading="lazy"
-                            />
-                        </button>
-                    </template>
-                </div>
-            </div>
-
-            <div class="detail-content">
-                <h2 class="detail-title" x-text="selectedItem?.title ?? ''"></h2>
-                <p class="detail-loc">
-                    Found near <strong x-text="selectedItem?.location ?? ''"></strong>
-                </p>
-                <p class="detail-desc" x-text="selectedItem?.description ?? ''"></p>
-            </div>
-
-            <div
-                    class="admin-append-photos"
-                    x-show="token && (selectedItem?.images?.length ?? 0) < maxPhotos"
-            >
-                <label class="append-label">
-              <span>
-                + Add more photos (<span x-text="maxPhotos - (selectedItem?.images?.length ?? 0)"></span> slots left)
-              </span>
-                    <input
-                            :disabled="isAppendingPhotos"
-                            @change="appendPhotosToSelected($event)"
-                            accept="image/jpeg,image/png,image/webp"
-                            multiple
-                            type="file"
-                    />
-                </label>
-                <span class="muted-small" x-show="isAppendingPhotos">Uploading &amp; compressing...</span>
-            </div>
-
-            <p class="error-text" x-show="errorMsg" x-text="errorMsg"></p>
-
-            <div class="sheet-footer">
-                <a
-                        :href="activeModalImage() ? `/uploads/${activeModalImage()}` : '#'"
-                        class="btn-neutral link-btn"
-                        rel="noopener noreferrer"
-                        target="_blank"
-                        x-show="activeModalImage()"
-                >
-                    Open Full Photo in New Tab
-                </a>
-                <button
-                        @click="selectedItem && removeItem(selectedItem.id)"
-                        class="btn-danger"
-                        type="button"
-                        x-show="token"
-                >
-                    Remove Listing
-                </button>
-            </div>
-        </div>
-    </template>
-</div>
-
-<!-- Admin login overlay -->
-<div
-        @click.self="showLogin = false"
-        class="overlay"
-        x-cloak
-        x-show="showLogin"
-        x-transition.opacity.duration.180ms
->
-    <div class="sheet sheet-sm" x-show="showLogin" x-transition.scale.95.duration.200ms>
+<div class="overlay" hidden id="detail-overlay">
+    <div class="sheet sheet-lg" id="detail-sheet">
         <div class="sheet-header">
-            <h2 class="sheet-title">Admin Login</h2>
-            <button @click="showLogin = false" class="btn-neutral" type="button">
+            <div class="sheet-header-meta">
+                <span class="badge" id="detail-category"></span>
+                <span class="card-date" id="detail-date"></span>
+            </div>
+            <button class="btn-neutral" id="detail-close-btn" type="button">
                 Close
             </button>
         </div>
-        <form @submit.prevent="login()">
-            <div class="field">
-                <label for="pass">Password</label>
-                <input autocomplete="current-password" id="pass" required type="password" x-model="password"/>
-            </div>
-            <p class="error-text" x-show="errorMsg" x-text="errorMsg"></p>
-            <div class="sheet-footer">
+
+        <div class="modal-carousel" hidden id="detail-carousel">
+            <div class="modal-stage" id="detail-stage">
+                <img alt="" class="detail-img" id="detail-img"/>
                 <button
-                        @click="showLogin = false"
-                        class="btn-neutral"
+                        aria-label="Previous photo"
+                        class="stage-nav stage-prev"
+                        hidden
+                        id="detail-prev-btn"
                         type="button"
                 >
+                    &#8249;
+                </button>
+                <button
+                        aria-label="Next photo"
+                        class="stage-nav stage-next"
+                        hidden
+                        id="detail-next-btn"
+                        type="button"
+                >
+                    &#8250;
+                </button>
+                <span class="stage-counter" id="detail-counter"></span>
+            </div>
+
+            <div class="modal-thumbs" hidden id="detail-thumbs"></div>
+        </div>
+
+        <div class="detail-content">
+            <h2 class="detail-title" id="detail-title"></h2>
+            <p class="detail-loc">
+                Found near <strong id="detail-location"></strong>
+            </p>
+            <p class="detail-desc" id="detail-description"></p>
+        </div>
+
+        <div class="admin-append-photos" hidden id="detail-append-wrap">
+            <label class="append-label">
+                <span>
+                    + Add more photos (<span id="detail-slots-left"></span> slots left)
+                </span>
+                <input
+                        accept="image/jpeg,image/png,image/webp"
+                        id="detail-append-input"
+                        multiple
+                        type="file"
+                />
+            </label>
+            <span class="muted-small" hidden id="detail-append-status">Uploading &amp; compressing...</span>
+        </div>
+
+        <p class="error-text" hidden id="detail-error"></p>
+
+        <div class="sheet-footer">
+            <a
+                    class="btn-neutral link-btn"
+                    hidden
+                    id="detail-full-link"
+                    rel="noopener noreferrer"
+                    target="_blank"
+            >
+                Open Full Photo in New Tab
+            </a>
+            <button class="btn-danger" hidden id="detail-delete-btn" type="button">
+                Remove Listing
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Admin login overlay -->
+<div class="overlay" hidden id="login-overlay">
+    <div class="sheet sheet-sm">
+        <div class="sheet-header">
+            <h2 class="sheet-title">Admin Login</h2>
+            <button class="btn-neutral" id="login-close-btn" type="button">
+                Close
+            </button>
+        </div>
+        <form id="login-form">
+            <div class="field">
+                <label for="pass">Password</label>
+                <input autocomplete="current-password" id="pass" required type="password"/>
+            </div>
+            <p class="error-text" hidden id="login-error"></p>
+            <div class="sheet-footer">
+                <button class="btn-neutral" id="login-cancel-btn" type="button">
                     Cancel
                 </button>
                 <button class="btn-gold" type="submit">Sign In</button>
@@ -500,21 +351,15 @@
 </div>
 
 <!-- Create listing overlay -->
-<div
-        @click.self="closeCreateModal()"
-        class="overlay"
-        x-cloak
-        x-show="showCreate"
-        x-transition.opacity.duration.180ms
->
-    <div class="sheet sheet-md" x-show="showCreate" x-transition.scale.95.duration.200ms>
+<div class="overlay" hidden id="create-overlay">
+    <div class="sheet sheet-md">
         <div class="sheet-header">
             <h2 class="sheet-title">New Listing</h2>
-            <button @click="closeCreateModal()" class="btn-neutral" type="button">
+            <button class="btn-neutral" id="create-close-btn" type="button">
                 Close
             </button>
         </div>
-        <form @submit.prevent="createItem()">
+        <form id="create-form">
             <div class="field">
                 <label for="title">Item</label>
                 <input
@@ -523,17 +368,12 @@
                         placeholder="e.g., Hydro Flask bottle"
                         required
                         type="text"
-                        x-model="draft.title"
                 />
             </div>
             <div class="field-row">
                 <div class="field">
                     <label for="cat">Category</label>
-                    <select id="cat" x-model="draft.category">
-                        <template :key="cat" x-for="cat in categories">
-                            <option :value="cat" x-text="cat"></option>
-                        </template>
-                    </select>
+                    <select id="cat"></select>
                 </div>
                 <div class="field">
                     <label for="loc">Location Found</label>
@@ -543,7 +383,6 @@
                             placeholder="e.g., Grewen Hall lobby"
                             required
                             type="text"
-                            x-model="draft.location"
                     />
                 </div>
             </div>
@@ -555,41 +394,26 @@
                         placeholder="Public details only (no ID numbers or serials)"
                         required
                         rows="3"
-                        x-model="draft.description"
                 ></textarea>
             </div>
 
             <div class="field">
                 <div class="upload-header">
                     <label for="photos">
-                        Photos (up to <span x-text="maxPhotos"></span> images, 50 MB each)
+                        Photos (up to <span id="max-photos-label">10</span> images, 50 MB each)
                     </label>
-                    <button
-                            @click="clearQueuedPhotos()"
-                            class="btn-link"
-                            type="button"
-                            x-show="photoPreviews.length > 0"
-                    >
+                    <button class="btn-link" hidden id="clear-photos-btn" type="button">
                         Clear all
                     </button>
                 </div>
 
-                <div
-                        :class="{ 'is-dragover': isDragging }"
-                        @click="$refs.photoInput.click()"
-                        @dragleave.prevent="isDragging = false"
-                        @dragover.prevent="isDragging = true"
-                        @drop.prevent="handleDrop($event)"
-                        class="dropzone"
-                >
+                <div class="dropzone" id="dropzone">
                     <input
-                            @change="handleFileSelect($event)"
                             accept="image/jpeg,image/png,image/webp"
                             class="sr-only"
                             id="photos"
                             multiple
                             type="file"
-                            x-ref="photoInput"
                     />
                     <svg fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
                         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -599,68 +423,26 @@
                     <div class="dropzone-text">
                         <strong>Click to add photos</strong> or drag &amp; drop multiple images
                     </div>
-                    <div class="dropzone-sub"
-                         x-text="`${photoPreviews.length} / ${maxPhotos} selected · JPEG, PNG, or WebP`"></div>
+                    <div class="dropzone-sub" id="dropzone-sub">
+                        0 / 10 selected · JPEG, PNG, or WebP
+                    </div>
                 </div>
 
-                <div class="preview-grid" x-show="photoPreviews.length > 0">
-                    <template :key="photo.uid" x-for="(photo, idx) in photoPreviews">
-                        <div class="preview-card">
-                            <img :alt="photo.name" :src="photo.url" alt=""/>
-                            <span class="preview-badge" x-text="idx === 0 ? 'Cover' : `#${idx + 1}`"></span>
-                            <div class="preview-actions">
-                                <button
-                                        :disabled="idx === 0"
-                                        @click.stop="moveQueuedPhoto(idx, -1)"
-                                        aria-label="Move photo left"
-                                        class="preview-act-btn"
-                                        type="button"
-                                >
-                                    &#8249;
-                                </button>
-                                <button
-                                        :disabled="idx === photoPreviews.length - 1"
-                                        @click.stop="moveQueuedPhoto(idx, 1)"
-                                        aria-label="Move photo right"
-                                        class="preview-act-btn"
-                                        type="button"
-                                >
-                                    &#8250;
-                                </button>
-                                <button
-                                        @click.stop="removeQueuedPhoto(idx)"
-                                        aria-label="Remove photo"
-                                        class="preview-act-btn is-remove"
-                                        type="button"
-                                >
-                                    &times;
-                                </button>
-                            </div>
-                            <div class="preview-meta" x-text="formatBytes(photo.size)"></div>
-                        </div>
-                    </template>
-                </div>
+                <div class="preview-grid" hidden id="preview-grid"></div>
             </div>
 
-            <div class="progress-wrap" x-show="isSubmitting">
-                <progress :value="uploadProgress" class="progress-bar" max="100"></progress>
-                <span class="progress-label"
-                      x-text="uploadProgress < 100 ? `Uploading (${uploadProgress}%)...` : 'Processing & compressing images...'"></span>
+            <div class="progress-wrap" hidden id="upload-progress-wrap">
+                <progress class="progress-bar" id="upload-progress-bar" max="100" value="0"></progress>
+                <span class="progress-label" id="upload-progress-label"></span>
             </div>
 
-            <p class="error-text" x-show="errorMsg" x-text="errorMsg"></p>
+            <p class="error-text" hidden id="create-error"></p>
             <div class="sheet-footer">
-                <button
-                        :disabled="isSubmitting"
-                        @click="closeCreateModal()"
-                        class="btn-neutral"
-                        type="button"
-                >
+                <button class="btn-neutral" id="create-cancel-btn" type="button">
                     Cancel
                 </button>
-                <button :disabled="isSubmitting" class="btn-gold" type="submit">
-                    <span x-show="!isSubmitting">Post Listing</span>
-                    <span x-show="isSubmitting">Posting...</span>
+                <button class="btn-gold" id="create-submit-btn" type="submit">
+                    Post Listing
                 </button>
             </div>
         </form>

@@ -108,11 +108,15 @@ export function isAdminRequest(req: Request): boolean {
     const token = extractBearerToken(req);
     if (!token) return false;
 
-    const now = Date.now();
-    pruneExpired(activeSessions, now);
+    const digest = sha256Hex(token);
+    const expiresAt = activeSessions.get(digest);
+    if (expiresAt === undefined) return false;
 
-    const expiresAt = activeSessions.get(sha256Hex(token));
-    return expiresAt !== undefined && expiresAt > now;
+    if (expiresAt <= Date.now()) {
+        activeSessions.delete(digest);
+        return false;
+    }
+    return true;
 }
 
 export function revokeAdminSession(req: Request): void {

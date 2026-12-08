@@ -1,6 +1,7 @@
 # Architecture & Project Structure
 
-Dolphin Drop is a zero-framework full-stack TypeScript/JavaScript application running on [Bun](https://bun.sh), backed by SQLite and `sharp`.
+Dolphin Drop is a zero-framework full-stack TypeScript/JavaScript application running on [Bun](https://bun.sh), backed
+by SQLite and `sharp`.
 
 ---
 
@@ -95,26 +96,39 @@ dolphin-drop/
 ### 1. Database & Full-Text Search (`src/server/db/`)
 
 - Uses `bun:sqlite` in **WAL mode**.
-- Maintains an **FTS5 trigram virtual table** (`items_fts`) kept in sync via SQLite triggers across `title`, `location`, and `description`.
-- Search terms with **3+ characters** execute as FTS5 `MATCH` queries joined with `AND`; **1–2 character** terms automatically fall back to escaped `LIKE` predicates so single-letter or short queries still return matches.
-- Tracks image references in `item_images` so removing a photo or deleting a listing only unlinks files from disk once no remaining listing references them.
+- Maintains an **FTS5 trigram virtual table** (`items_fts`) kept in sync via SQLite triggers across `title`, `location`,
+  and `description`.
+- Search terms with **3+ characters** execute as FTS5 `MATCH` queries joined with `AND`; **1–2 character** terms
+  automatically fall back to escaped `LIKE` predicates so single-letter or short queries still return matches.
+- Tracks image references in `item_images` so removing a photo or deleting a listing only unlinks files from disk once
+  no remaining listing references them.
 
 ### 2. Image Pipeline (`src/server/images.ts`)
 
-- Validates uploads by inspecting raw **magic bytes** (JPEG, PNG, WebP) rather than trusting MIME headers or file extensions.
+- Validates uploads by inspecting raw **magic bytes** (JPEG, PNG, WebP) rather than trusting MIME headers or file
+  extensions.
 - Enforces `MAX_UPLOAD_BYTES` and `MAX_INPUT_PIXELS` (`64,000,000` px) to guard against decompression bombs.
-- Applies EXIF orientation, strips all camera/GPS metadata, resizes within `MAX_IMAGE_DIM` (default `2400px`), and iteratively compresses to JPEG within `TARGET_MAX_MB` (default `12 MB`) using a bounded worker pool (`UPLOAD_CONCURRENCY`).
-- Generates `640px` card thumbnails (`THUMB_MAX_DIM`) lazily on `GET /thumbs/:file`, deduplicating concurrent generation requests for the same filename.
+- Applies EXIF orientation, strips all camera/GPS metadata, resizes within `MAX_IMAGE_DIM` (default `2400px`), and
+  iteratively compresses to JPEG within `TARGET_MAX_MB` (default `12 MB`) using a bounded worker pool
+  (`UPLOAD_CONCURRENCY`).
+- Generates `640px` card thumbnails (`THUMB_MAX_DIM`) lazily on `GET /thumbs/:file`, deduplicating concurrent generation
+  requests for the same filename.
 
 ### 3. Production Asset Bundling & Caching (`src/server/assets.ts` & `http.ts`)
 
-- In `DOLPHIN_ENV=prod`, `assets.ts` concatenates and minifies CSS/JS bundles in memory with content-hashed filenames, strong `ETag`s, precomputed gzip payloads, and `Cache-Control: public, max-age=31536000, immutable`.
+- In `DOLPHIN_ENV=prod`, `assets.ts` concatenates and minifies CSS/JS bundles in memory with content-hashed filenames,
+  strong `ETag`s, precomputed gzip payloads, and `Cache-Control: public, max-age=31536000, immutable`.
 - In `DOLPHIN_ENV=test`, assets are served directly from `public/` for fast iteration.
 
 ### 4. Security Headers & Auth (`src/server/http.ts` & `auth.ts`)
 
 - Every HTTP response carries strict headers including:
-  - `Content-Security-Policy`: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`
-  - `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`
-- Admin login compares `ADMIN_PASSWORD` using `timingSafeEqual` over SHA-256 digests, enforces per-IP sliding-window rate limits, and stores only SHA-256 token digests in SQLite and memory.
-- Static asset and upload routes validate filenames against strict allowlists and canonical path-prefix checks to prevent path traversal.
+    - `Content-Security-Policy`:
+      `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`
+    - `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+      `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `Cross-Origin-Opener-Policy: same-origin`,
+      `Cross-Origin-Resource-Policy: same-origin`
+- Admin login compares `ADMIN_PASSWORD` using `timingSafeEqual` over SHA-256 digests, enforces per-IP sliding-window
+  rate limits, and stores only SHA-256 token digests in SQLite and memory.
+- Static asset and upload routes validate filenames against strict allowlists and canonical path-prefix checks to
+  prevent path traversal.

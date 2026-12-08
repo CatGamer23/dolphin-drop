@@ -5,8 +5,10 @@ Dolphin Drop exposes a JSON and multipart HTTP API served by `Bun.serve` in [`sr
 ## Authentication & Error Format
 
 - **Admin auth**: Send `Authorization: Bearer <token>` obtained from `POST /api/login`.
-- **Sessions**: Tokens are 32-byte random hex values; only their SHA-256 digests are persisted in SQLite (`sessions` table) and cached in memory with a sliding/fixed TTL (`SESSION_TTL_HOURS`, default `12h`, up to `MAX_SESSIONS`).
-- **Rate limiting**: `POST /api/login` locks out an IP after `MAX_LOGIN_FAILURES` (default `10`) within `LOGIN_RATE_WINDOW_MINUTES` (default `15`), returning `429` with a `Retry-After` header (in seconds).
+- **Sessions**: Tokens are 32-byte random hex values; only their SHA-256 digests are persisted in SQLite (`sessions`
+  table) and cached in memory with a sliding/fixed TTL (`SESSION_TTL_HOURS`, default `12h`, up to `MAX_SESSIONS`).
+- **Rate limiting**: `POST /api/login` locks out an IP after `MAX_LOGIN_FAILURES` (default `10`) within
+  `LOGIN_RATE_WINDOW_MINUTES` (default `15`), returning `429` with a `Retry-After` header (in seconds).
 - **Errors**: JSON error responses return `{ "error": "<message>" }` with an appropriate `4xx` or `5xx` status code.
 
 ---
@@ -55,7 +57,8 @@ Returns the public configuration snapshot:
 
 Query parameters:
 
-- `q` — Search string (max 120 chars; uses FTS5 trigram matching for terms ≥ 3 chars and escaped `LIKE` for 1–2 char terms)
+- `q` — Search string (max 120 chars; uses FTS5 trigram matching for terms ≥ 3 chars and escaped `LIKE` for 1–2 char
+  terms)
 - `category` — Exact category name from configured `CATEGORIES`
 - `status` — `Unclaimed` or `Claimed`
 - `sort` — `newest` (default), `oldest`, or `most_photos`
@@ -95,7 +98,8 @@ Returns aggregate counts across all stored listings:
 
 - Filenames must match `/^[a-zA-Z0-9_-]{1,128}\.jpg$/` and resolve safely inside `UPLOAD_DIR` / `THUMB_DIR`.
 - Responses are served with `Cache-Control: public, max-age=31536000, immutable` and `ETag`.
-- If a thumbnail does not yet exist in `thumbs/`, `GET /thumbs/:file` lazily generates it from the full-size upload in `uploads/` (deduplicating concurrent requests).
+- If a thumbnail does not yet exist in `thumbs/`, `GET /thumbs/:file` lazily generates it from the full-size upload in
+  `uploads/` (deduplicating concurrent requests).
 
 ---
 
@@ -123,7 +127,8 @@ Accepts `multipart/form-data`:
 - `description` (required, 1–1000 chars)
 - `photos` (0 to `MAX_FILES_PER_ITEM` JPEG/PNG/WebP image files)
 
-Returns `201 Created` with the created item record. If any uploaded image fails validation or compression, previously processed files in that batch are rolled back.
+Returns `201 Created` with the created item record. If any uploaded image fails validation or compression, previously
+processed files in that batch are rolled back.
 
 ### `PATCH /api/items/:id`
 
@@ -137,16 +142,20 @@ Returns `200 OK` with the updated item record.
 
 ### `POST /api/items/:id/photos`
 
-Accepts `multipart/form-data` with one or more `photos` files, enforcing the remaining slot budget (`MAX_FILES_PER_ITEM - existing.images.length`). Returns `200 OK` with the updated item record.
+Accepts `multipart/form-data` with one or more `photos` files, enforcing the remaining slot budget
+(`MAX_FILES_PER_ITEM - existing.images.length`). Returns `200 OK` with the updated item record.
 
 ### `DELETE /api/items/:id/photos/:file`
 
-Detaches the specified image filename from the listing and removes the underlying image/thumbnail files if no other listing references them. Returns `200 OK` with the updated item record.
+Detaches the specified image filename from the listing and removes the underlying image/thumbnail files if no other
+listing references them. Returns `200 OK` with the updated item record.
 
 ### `DELETE /api/items/:id`
 
 Permanently removes a listing and any unreferenced image/thumbnail files (`204 No Content`).
 
 Returns `409 Conflict` if:
+
 - The listing is not currently `Claimed`, or
-- `CLAIM_DELETE_DELAY_HOURS` has not yet elapsed since `claimed_at` (includes `{ "error": "...", "deleteAvailableAt": "<ISO-8601>" }`).
+- `CLAIM_DELETE_DELAY_HOURS` has not yet elapsed since `claimed_at` (includes
+  `{ "error": "...", "deleteAvailableAt": "<ISO-8601>" }`).

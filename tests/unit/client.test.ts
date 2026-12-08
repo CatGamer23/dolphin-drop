@@ -1285,4 +1285,69 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         await new Promise((r) => setTimeout(r, 240));
         expect(focusLog.at(-1)).toBe("card-multi-1");
     });
+
+    test("empty state distinguishes no listings currently vs no matching listings vs fetch error", async () => {
+        let shouldFail = false;
+        const {vm} = loadClientApp(async () => {
+            if (shouldFail) {
+                throw new Error("Network unavailable");
+            }
+            return Response.json({
+                items: [],
+                total: 0,
+                hasMore: false,
+                queryMs: 0.4,
+            });
+        });
+
+        const emptyTitle = {textContent: ""};
+        const emptyBody = {textContent: ""};
+        const emptySearchIcon = {hidden: true};
+        const emptyBoxIcon = {hidden: false};
+        const emptyClearBtn = {hidden: true};
+        const emptyState = {hidden: true};
+
+        vm.dom = {
+            skeletonGrid: {hidden: false},
+            gridStage: {getBoundingClientRect: () => ({height: 0}), getAnimations: () => []},
+            emptyState,
+            emptySearchIcon,
+            emptyBoxIcon,
+            emptyTitle,
+            emptyBody,
+            emptyClearBtn,
+            itemsGrid: {hidden: true, children: [], classList: {remove: () => {}}},
+            loadingLabel: {hidden: false},
+            statsCounts: {hidden: true},
+            shownCount: {textContent: ""},
+            totalCount: {textContent: ""},
+            queryMsPill: {hidden: true, textContent: ""},
+            resetFiltersBtn: {hidden: true},
+            loadMoreWrap: {hidden: true},
+            loadMoreBtn: {disabled: false, textContent: ""},
+        };
+
+        // No filters and no items -> "No listings currently"
+        await vm.fetchItems(true);
+        expect(emptyState.hidden).toBe(false);
+        expect(emptyTitle.textContent).toBe("No listings currently");
+        expect(emptyBoxIcon.hidden).toBe(false);
+        expect(emptySearchIcon.hidden).toBe(true);
+        expect(emptyClearBtn.hidden).toBe(true);
+
+        // Active search filter with 0 results -> "No matching listings"
+        vm.search = "umbrella";
+        await vm.fetchItems(true);
+        expect(emptyTitle.textContent).toBe("No matching listings");
+        expect(emptySearchIcon.hidden).toBe(false);
+        expect(emptyBoxIcon.hidden).toBe(true);
+        expect(emptyClearBtn.hidden).toBe(false);
+
+        // Fetch error -> "Could not load listings"
+        shouldFail = true;
+        await vm.fetchItems(true);
+        expect(emptyTitle.textContent).toBe("Could not load listings");
+        expect(emptyBody.textContent).toBe("Network unavailable");
+        expect(emptyClearBtn.hidden).toBe(true);
+    });
 });

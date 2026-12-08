@@ -226,12 +226,17 @@
     <!-- Empty state & Items grid -->
     <div class="grid-stage" id="grid-stage">
         <section class="empty-state" hidden id="empty-state">
-            <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+            <svg aria-hidden="true" fill="none" hidden id="empty-search-icon" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
                 <circle cx="11" cy="11" r="8"/>
                 <path d="m21 21-4.35-4.35"/>
             </svg>
-            <h2>No matching listings</h2>
-            <p>Try a different keyword, clear the category filter, or check back later.</p>
+            <svg aria-hidden="true" fill="none" id="empty-box-icon" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>
+                <path d="m3.3 7 8.7 5 8.7-5"/>
+                <path d="M12 22V12"/>
+            </svg>
+            <h2 id="empty-title">No listings currently</h2>
+            <p id="empty-body">No lost &amp; found items are currently listed. Check back later.</p>
             <button class="btn-neutral" hidden id="empty-clear-btn" type="button">
                 Clear Filters
             </button>

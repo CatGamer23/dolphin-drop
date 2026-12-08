@@ -133,6 +133,10 @@ function dolphinDrop() {
         skeletonGrid: byId("skeleton-grid"),
         gridStage: byId("grid-stage"),
         emptyState: byId("empty-state"),
+        emptySearchIcon: byId("empty-search-icon"),
+        emptyBoxIcon: byId("empty-box-icon"),
+        emptyTitle: byId("empty-title"),
+        emptyBody: byId("empty-body"),
         emptyClearBtn: byId("empty-clear-btn"),
         itemsGrid: byId("items-grid"),
         loadMoreWrap: byId("load-more-wrap"),
@@ -686,21 +690,34 @@ function dolphinDrop() {
       const isEmpty =
           (!this.loading || this.hasLoadedOnce) && this.items.length === 0;
 
+      const hasActiveFilters = Boolean(this.search?.trim() || this.category);
       d.skeletonGrid.hidden = !isInitialLoad;
       d.emptyState.hidden = !isEmpty;
-      const emptyTitle = d.emptyState.querySelector?.("h2");
-      const emptyBody = d.emptyState.querySelector?.("p");
-      if (emptyTitle && emptyBody) {
-        if (this.fetchError) {
-          emptyTitle.textContent = "Could not load listings";
-          emptyBody.textContent = this.fetchError;
-        } else {
-          emptyTitle.textContent = "No matching listings";
+      const emptyTitle = d.emptyTitle ?? d.emptyState.querySelector?.("h2");
+      const emptyBody = d.emptyBody ?? d.emptyState.querySelector?.("p");
+      if (this.fetchError) {
+        if (emptyTitle) emptyTitle.textContent = "Could not load listings";
+        if (emptyBody) emptyBody.textContent = this.fetchError;
+        if (d.emptySearchIcon) d.emptySearchIcon.hidden = true;
+        if (d.emptyBoxIcon) d.emptyBoxIcon.hidden = false;
+      } else if (hasActiveFilters) {
+        if (emptyTitle) emptyTitle.textContent = "No matching listings";
+        if (emptyBody) {
           emptyBody.textContent =
               "Try a different keyword, clear the category filter, or check back later.";
         }
+        if (d.emptySearchIcon) d.emptySearchIcon.hidden = false;
+        if (d.emptyBoxIcon) d.emptyBoxIcon.hidden = true;
+      } else {
+        if (emptyTitle) emptyTitle.textContent = "No listings currently";
+        if (emptyBody) {
+          emptyBody.textContent =
+              "No lost & found items are currently listed. Check back later.";
+        }
+        if (d.emptySearchIcon) d.emptySearchIcon.hidden = true;
+        if (d.emptyBoxIcon) d.emptyBoxIcon.hidden = false;
       }
-      d.emptyClearBtn.hidden = Boolean(this.fetchError) || !(this.search || this.category);
+      d.emptyClearBtn.hidden = Boolean(this.fetchError) || !hasActiveFilters;
       d.itemsGrid.hidden = this.items.length === 0;
 
       d.loadingLabel.hidden = !isInitialLoad;

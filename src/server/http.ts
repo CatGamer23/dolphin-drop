@@ -1,6 +1,6 @@
-import {createHash} from "node:crypto";
 import {join, resolve, sep} from "node:path";
-import {PUBLIC_DIR, resolveAppEnv} from "./config";
+import {type CachedAsset, getProdBundleAsset, isCompressibleType, loadPublicAsset,} from "./assets";
+import {PUBLIC_DIR} from "./config";
 
 const SAFE_CSS_ASSET = /^\/styles\/([a-z0-9_-]{1,64}\.css)$/;
 const SAFE_JS_ASSET = /^\/scripts\/([a-z0-9_-]{1,64}\.js)$/;
@@ -33,36 +33,13 @@ const SECURITY_HEADERS: Record<string, string> = {
     ].join("; "),
 };
 
-interface CachedAsset {
-    bytes: Uint8Array<ArrayBuffer>;
-    gzipBytes: Uint8Array<ArrayBuffer> | null;
-    etag: string;
-    lastModified: number;
-}
-
-const assetCache = new Map<string, CachedAsset>();
 const GZIP_MIN_BYTES = 1024;
-
-function isCompressibleType(contentType: string): boolean {
-    const lower = contentType.toLowerCase();
-    return (
-        lower.startsWith("text/") ||
-        lower.startsWith("application/javascript") ||
-        lower.startsWith("application/json") ||
-        lower.startsWith("image/svg+xml")
-    );
-}
 
 function acceptsGzip(req?: Request): boolean {
     if (!req) return false;
     return (req.headers.get("accept-encoding") ?? "")
         .toLowerCase()
         .includes("gzip");
-}
-
-function computeEtag(bytes: Uint8Array): string {
-    const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
-    return `"${hash}"`;
 }
 
 function etagMatches(header: string | null, etag: string): boolean {
@@ -74,44 +51,30 @@ function etagMatches(header: string | null, etag: string): boolean {
         .includes(etag);
 }
 
-async function loadPublicAsset(
-    fullPath: string,
-    contentType: string,
-): Promise<CachedAsset | null> {
-    const cached = assetCache.get(fullPath);
-    const isProd = resolveAppEnv() === "prod";
-    if (cached && isProd) {
-        return cached;
+function buildAssetResponse(asset: CachedAsset, req?: Request): Response {
+    if (etagMatches(req?.headers.get("if-none-match") ?? null, asset.etag)) {
+        return new Response(null, {
+            status: 304,
+            headers: {
+                ETag: asset.etag,
+                "Cache-Control": asset.cacheControl,
+            },
+        });
     }
 
-    const file = Bun.file(fullPath);
-    if (!(await file.exists())) {
-        assetCache.delete(fullPath);
-        return null;
-    }
-
-    const lastModified = file.lastModified;
-    if (cached && cached.lastModified === lastModified) {
-        return cached;
-    }
-
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let gzipBytes: Uint8Array<ArrayBuffer> | null = null;
-    if (bytes.byteLength >= GZIP_MIN_BYTES && isCompressibleType(contentType)) {
-        const compressed = Bun.gzipSync(bytes);
-        if (compressed.byteLength < bytes.byteLength) {
-            gzipBytes = compressed;
-        }
-    }
-
-    const next: CachedAsset = {
-        bytes,
-        gzipBytes,
-        etag: computeEtag(bytes),
-        lastModified,
+    const headers: Record<string, string> = {
+        "Content-Type": asset.contentType,
+        "Cache-Control": asset.cacheControl,
+        ETag: asset.etag,
     };
-    assetCache.set(fullPath, next);
-    return next;
+
+    if (asset.gzipBytes && acceptsGzip(req)) {
+        headers["Content-Encoding"] = "gzip";
+        headers.Vary = "Accept-Encoding";
+        return new Response(asset.gzipBytes, {headers});
+    }
+
+    return new Response(asset.bytes, {headers});
 }
 
 export function withSecurityHeaders(res: Response): Response {
@@ -179,6 +142,11 @@ export async function servePublicAsset(
     pathname: string,
     req?: Request,
 ): Promise<Response | null> {
+    const bundled = await getProdBundleAsset(pathname);
+    if (bundled) {
+        return buildAssetResponse(bundled, req);
+    }
+
     let relativePath: string | null = null;
     let contentType = "";
     let cacheControl = "no-cache";
@@ -215,32 +183,8 @@ export async function servePublicAsset(
     const fullPath = resolve(PUBLIC_DIR, relativePath);
     if (!fullPath.startsWith(PUBLIC_DIR + sep)) return null;
 
-    const asset = await loadPublicAsset(fullPath, contentType);
-    if (!asset) return null;
-
-    if (etagMatches(req?.headers.get("if-none-match") ?? null, asset.etag)) {
-        return new Response(null, {
-            status: 304,
-            headers: {
-                ETag: asset.etag,
-                "Cache-Control": cacheControl,
-            },
-        });
-    }
-
-    const headers: Record<string, string> = {
-        "Content-Type": contentType,
-        "Cache-Control": cacheControl,
-        ETag: asset.etag,
-    };
-
-    if (asset.gzipBytes && acceptsGzip(req)) {
-        headers["Content-Encoding"] = "gzip";
-        headers.Vary = "Accept-Encoding";
-        return new Response(asset.gzipBytes, {headers});
-    }
-
-    return new Response(asset.bytes, {headers});
+    const asset = await loadPublicAsset(fullPath, contentType, cacheControl);
+    return asset ? buildAssetResponse(asset, req) : null;
 }
 
 export function serveJpegFile(filePath: string): Response {

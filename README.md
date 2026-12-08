@@ -236,6 +236,7 @@ dolphin-drop/
 │   │   └── pool.ts                    # Bounded-concurrency async worker pool
 │   └── server/
 │       ├── app.ts                     # HTTP router & Bun.serve setup
+│       ├── assets.ts                  # In-memory prod CSS/JS bundling & minification
 │       ├── auth.ts                    # SHA-256 timing-safe login, sessions, rate limiting
 │       ├── config.ts                  # Environment, categories & directory resolution
 │       ├── http.ts                    # Security headers, static asset & JPEG serving

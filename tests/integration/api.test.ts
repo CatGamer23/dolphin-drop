@@ -889,4 +889,50 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
         expect(notModified.headers.get("etag")).toBe(etag);
         expect(notModified.headers.get("x-content-type-options")).toBe("nosniff");
     });
+
+    test("bundles and minifies client CSS/JS in prod mode while preserving unbundled mode in test", async () => {
+        const prevEnv = process.env.DOLPHIN_ENV;
+        try {
+            delete process.env.DOLPHIN_ENV;
+            const indexRes = await fetch(`${baseUrl}/`);
+            expect(indexRes.status).toBe(200);
+            const indexHtml = await indexRes.text();
+            expect(indexHtml).toContain('src="/scripts/theme.js"');
+            const appCssMatch = indexHtml.match(/href="(\/styles\/app-bundle-[a-f0-9]+\.css)"/);
+            const appJsMatch = indexHtml.match(/src="(\/scripts\/app-bundle-[a-f0-9]+\.js)"/);
+            expect(appCssMatch?.[1]).toBeString();
+            expect(appJsMatch?.[1]).toBeString();
+
+            const cssRes = await fetch(`${baseUrl}${appCssMatch![1]}`);
+            expect(cssRes.status).toBe(200);
+            expect(cssRes.headers.get("cache-control")).toContain("immutable");
+            expect(cssRes.headers.get("content-type")).toContain("text/css");
+
+            const jsRes = await fetch(`${baseUrl}${appJsMatch![1]}`);
+            expect(jsRes.status).toBe(200);
+            expect(jsRes.headers.get("cache-control")).toContain("immutable");
+            const jsBody = await jsRes.text();
+            expect(jsBody.length).toBeLessThan(80_000);
+            expect(jsBody).toContain("DOMContentLoaded");
+
+            const galleryRes = await fetch(`${baseUrl}/gallery`);
+            expect(galleryRes.status).toBe(200);
+            const galleryHtml = await galleryRes.text();
+            const galCssMatch = galleryHtml.match(/href="(\/styles\/gallery-bundle-[a-f0-9]+\.css)"/);
+            const galJsMatch = galleryHtml.match(/src="(\/scripts\/gallery-bundle-[a-f0-9]+\.js)"/);
+            expect(galCssMatch?.[1]).toBeString();
+            expect(galJsMatch?.[1]).toBeString();
+            expect((await fetch(`${baseUrl}${galCssMatch![1]}`)).status).toBe(200);
+            expect((await fetch(`${baseUrl}${galJsMatch![1]}`)).status).toBe(200);
+
+            // In test env, unbundled source files are referenced directly
+            process.env.DOLPHIN_ENV = "test";
+            const devIndexHtml = await (await fetch(`${baseUrl}/`)).text();
+            expect(devIndexHtml).toContain('src="/scripts/app.js"');
+            expect(devIndexHtml).toContain('href="/styles/tokens.css"');
+        } finally {
+            if (prevEnv === undefined) delete process.env.DOLPHIN_ENV;
+            else process.env.DOLPHIN_ENV = prevEnv;
+        }
+    });
 });

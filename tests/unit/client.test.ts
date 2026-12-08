@@ -120,12 +120,18 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         expect(html).toContain('class="progress-bar"');
     });
 
-    test("CSS defines light/dark themes, scroll-jump prevention, and motion support", () => {
+    test("CSS defines light/dark themes, scroll-jump prevention, sliding carousels, and motion support", () => {
         expect(tokensCss).toContain(':root[data-theme="light"]');
         expect(tokensCss).toContain(':root[data-theme="dark"]');
         expect(tokensCss).toContain("@keyframes cardReveal");
         expect(tokensCss).toContain("@media (prefers-reduced-motion: reduce)");
         expect(css).toContain("overflow-anchor: none");
+        expect(css).toContain(".carousel-track");
+        expect(css).toContain(".modal-track");
+        expect(css).toContain(".grid-stage");
+        expect(css).toContain(".card-exiting");
+        expect(css).toContain(".theme-slider");
+        expect(css).toContain(".is-theme-transitioning");
     });
 
     test("app.js pre-paint bootstrap resolves light, dark, and system theme preferences", () => {
@@ -386,5 +392,637 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         expect(vm.items).toBe(originalArrayRef);
         expect(vm.items.map((x: any) => x.id)).toEqual(["1", "2", "3", "4"]);
         expect(vm.hasMore).toBe(false);
+    });
+
+    test("sliding carousels and smooth search reconciliation work without skeletons or jumps", async () => {
+        class MockClassList {
+            private set = new Set<string>();
+            add(...names: string[]) {
+                names.forEach((n) => this.set.add(n));
+            }
+            remove(...names: string[]) {
+                names.forEach((n) => this.set.delete(n));
+            }
+            toggle(name: string, force?: boolean) {
+                if (force === undefined) {
+                    if (this.set.has(name)) this.set.delete(name);
+                    else this.set.add(name);
+                } else if (force) {
+                    this.set.add(name);
+                } else {
+                    this.set.delete(name);
+                }
+            }
+            contains(name: string) {
+                return this.set.has(name);
+            }
+            syncFromString(str: string) {
+                this.set = new Set(str.split(/\s+/).filter(Boolean));
+            }
+            toString() {
+                return [...this.set].join(" ");
+            }
+        }
+
+        class MockEl {
+            tagName: string;
+            children: MockEl[] = [];
+            parentNode: MockEl | null = null;
+            style: Record<string, string> = {};
+            attrs: Record<string, string> = {};
+            hidden = false;
+            disabled = false;
+            textContent = "";
+            src = "";
+            alt = "";
+            loading = "";
+            href = "";
+            offsetLeft = 0;
+            offsetWidth = 300;
+            dataset: Record<string, string> = {};
+            animations: Array<{keyframes: unknown; options: unknown}> = [];
+            rect = {left: 0, top: 0, width: 280, height: 320, bottom: 320};
+            classList = new MockClassList();
+            private _className = "";
+
+            constructor(tag: string) {
+                this.tagName = tag;
+            }
+            get className() {
+                return this._className;
+            }
+            set className(val: string) {
+                this._className = val;
+                this.classList.syncFromString(val);
+            }
+            setAttribute(k: string, v: string) {
+                this.attrs[k] = v;
+                if (k === "src") this.src = v;
+                if (k === "alt") this.alt = v;
+                if (k === "loading") this.loading = v;
+            }
+            removeAttribute(k: string) {
+                delete this.attrs[k];
+            }
+            cloneNode(deep = false) {
+                const clone = new MockEl(this.tagName);
+                clone.className = this._className;
+                clone.textContent = this.textContent;
+                clone.attrs = {...this.attrs};
+                clone.rect = {...this.rect};
+                if (deep) {
+                    for (const child of this.children) {
+                        clone.appendChild(child.cloneNode(true));
+                    }
+                }
+                return clone;
+            }
+            addEventListener() {}
+            append(...nodes: MockEl[]) {
+                for (const node of nodes) {
+                    if (node.tagName === "#fragment") {
+                        this.append(...node.children);
+                        continue;
+                    }
+                    node.parentNode?.removeChild(node);
+                    node.parentNode = this;
+                    this.children.push(node);
+                }
+            }
+            appendChild(node: MockEl) {
+                this.append(node);
+                return node;
+            }
+            insertBefore(node: MockEl, ref: MockEl | null) {
+                if (node.tagName === "#fragment") {
+                    for (const child of [...node.children]) {
+                        this.insertBefore(child, ref);
+                    }
+                    return node;
+                }
+                node.parentNode?.removeChild(node);
+                node.parentNode = this;
+                if (!ref) {
+                    this.children.push(node);
+                } else {
+                    const idx = this.children.indexOf(ref);
+                    if (idx === -1) this.children.push(node);
+                    else this.children.splice(idx, 0, node);
+                }
+                return node;
+            }
+            removeChild(node: MockEl) {
+                const idx = this.children.indexOf(node);
+                if (idx !== -1) {
+                    this.children.splice(idx, 1);
+                    node.parentNode = null;
+                }
+            }
+            remove() {
+                this.parentNode?.removeChild(this);
+            }
+            replaceWith(next: MockEl) {
+                if (!this.parentNode) return;
+                this.parentNode.insertBefore(next, this);
+                this.remove();
+            }
+            replaceChildren(...nodes: MockEl[]) {
+                for (const c of this.children) c.parentNode = null;
+                this.children = [];
+                this.append(...nodes);
+            }
+            querySelectorAll(selector: string): MockEl[] {
+                const cls = selector.startsWith(".") ? selector.slice(1) : null;
+                const res: MockEl[] = [];
+                const walk = (el: MockEl) => {
+                    for (const c of el.children) {
+                        const matches = cls
+                            ? c.classList.contains(cls)
+                            : c.tagName === selector;
+                        if (matches) res.push(c);
+                        walk(c);
+                    }
+                };
+                walk(this);
+                return res;
+            }
+            querySelector(selector: string): MockEl | null {
+                return this.querySelectorAll(selector)[0] ?? null;
+            }
+            getBoundingClientRect() {
+                return this.rect;
+            }
+            getAnimations() {
+                return [];
+            }
+            animate(keyframes: unknown, options: unknown) {
+                this.animations.push({keyframes, options});
+                const anim: {
+                    onfinish: null | (() => void);
+                    oncancel: null | (() => void);
+                    cancel: () => void;
+                } = {
+                    onfinish: null,
+                    oncancel: null,
+                    cancel: () => anim.oncancel?.(),
+                };
+                return anim;
+            }
+        }
+
+        const localStorage = createStorage();
+        const sessionStorage = createStorage();
+        const dataset: Record<string, string> = {};
+        const byId = new Map<string, MockEl>();
+        const ids = [
+            "skeleton-grid",
+            "grid-stage",
+            "empty-state",
+            "empty-clear-btn",
+            "items-grid",
+            "loading-label",
+            "stats-counts",
+            "shown-count",
+            "total-count",
+            "query-ms-pill",
+            "reset-filters-btn",
+            "load-more-wrap",
+            "load-more-btn",
+            "detail-overlay",
+            "detail-sheet",
+            "detail-category",
+            "detail-date",
+            "detail-title",
+            "detail-location",
+            "detail-description",
+            "detail-carousel",
+            "detail-track",
+            "detail-prev-btn",
+            "detail-next-btn",
+            "detail-counter",
+            "detail-thumbs",
+            "detail-append-wrap",
+            "detail-slots-left",
+            "detail-append-input",
+            "detail-append-status",
+            "detail-full-link",
+            "detail-delete-btn",
+            "detail-error",
+            "login-overlay",
+            "create-overlay",
+        ];
+        for (const id of ids) byId.set(id, new MockEl("div"));
+        byId.get("grid-stage")!.rect = {
+            left: 0,
+            top: 0,
+            width: 900,
+            height: 700,
+            bottom: 700,
+        };
+
+        const itemsByCall = [
+            [
+                {
+                    id: "item-1",
+                    title: "Blue Bottle",
+                    category: "Bags & Bottles",
+                    location: "Library",
+                    description: "Metal",
+                    images: ["a.jpg", "b.jpg", "c.jpg"],
+                    created_at: "2026-12-01T12:00:00.000Z",
+                },
+                {
+                    id: "item-2",
+                    title: "Red Keys",
+                    category: "Keys & Cards",
+                    location: "Gym",
+                    description: "Lanyard",
+                    images: ["k1.jpg"],
+                    created_at: "2026-12-02T12:00:00.000Z",
+                },
+            ],
+            [
+                {
+                    id: "item-3",
+                    title: "Blue Hoodie",
+                    category: "Clothing",
+                    location: "Science",
+                    description: "Navy",
+                    images: [],
+                    created_at: "2026-12-03T12:00:00.000Z",
+                },
+                {
+                    id: "item-1",
+                    title: "Blue Bottle",
+                    category: "Bags & Bottles",
+                    location: "Library",
+                    description: "Metal",
+                    images: ["a.jpg", "b.jpg", "c.jpg"],
+                    created_at: "2026-12-01T12:00:00.000Z",
+                },
+            ],
+        ];
+        let callIdx = 0;
+
+        const mockWindow = {
+            innerHeight: 900,
+            matchMedia: () => ({matches: false}),
+            localStorage,
+            sessionStorage,
+        };
+        const mockDoc = {
+            documentElement: {dataset},
+            createElement: (tag: string) => new MockEl(tag),
+            createElementNS: (_ns: string, tag: string) => new MockEl(tag),
+            createDocumentFragment: () => new MockEl("#fragment"),
+            getElementById: (id: string) => byId.get(id) ?? null,
+            querySelector: () => null,
+        };
+
+        const factory = new Function(
+            "window",
+            "document",
+            "localStorage",
+            "sessionStorage",
+            "fetch",
+            "URL",
+            "IntersectionObserver",
+            `${clientScripts}; return dolphinDrop;`,
+        );
+        const vm = factory(
+            mockWindow,
+            mockDoc,
+            localStorage,
+            sessionStorage,
+            async () => {
+                const list = itemsByCall[Math.min(callIdx++, itemsByCall.length - 1)]!;
+                return Response.json({
+                    items: list,
+                    total: list.length,
+                    hasMore: false,
+                    queryMs: 1.2,
+                });
+            },
+            {createObjectURL: () => "blob:1", revokeObjectURL: () => {}},
+            undefined,
+        )();
+        vm.$nextTick = (fn?: () => void) => fn?.();
+
+        vm.dom = {
+            skeletonGrid: byId.get("skeleton-grid"),
+            gridStage: byId.get("grid-stage"),
+            emptyState: byId.get("empty-state"),
+            emptyClearBtn: byId.get("empty-clear-btn"),
+            itemsGrid: byId.get("items-grid"),
+            loadingLabel: byId.get("loading-label"),
+            statsCounts: byId.get("stats-counts"),
+            shownCount: byId.get("shown-count"),
+            totalCount: byId.get("total-count"),
+            queryMsPill: byId.get("query-ms-pill"),
+            resetFiltersBtn: byId.get("reset-filters-btn"),
+            loadMoreWrap: byId.get("load-more-wrap"),
+            loadMoreBtn: byId.get("load-more-btn"),
+            detailOverlay: byId.get("detail-overlay"),
+            detailSheet: byId.get("detail-sheet"),
+            detailCategory: byId.get("detail-category"),
+            detailDate: byId.get("detail-date"),
+            detailTitle: byId.get("detail-title"),
+            detailLocation: byId.get("detail-location"),
+            detailDescription: byId.get("detail-description"),
+            detailCarousel: byId.get("detail-carousel"),
+            detailTrack: byId.get("detail-track"),
+            detailPrevBtn: byId.get("detail-prev-btn"),
+            detailNextBtn: byId.get("detail-next-btn"),
+            detailCounter: byId.get("detail-counter"),
+            detailThumbs: byId.get("detail-thumbs"),
+            detailAppendWrap: byId.get("detail-append-wrap"),
+            detailSlotsLeft: byId.get("detail-slots-left"),
+            detailAppendInput: byId.get("detail-append-input"),
+            detailAppendStatus: byId.get("detail-append-status"),
+            detailFullLink: byId.get("detail-full-link"),
+            detailDeleteBtn: byId.get("detail-delete-btn"),
+            detailError: byId.get("detail-error"),
+            loginOverlay: byId.get("login-overlay"),
+            createOverlay: byId.get("create-overlay"),
+        };
+
+        // Initial load populates cards with sliding carousel tracks
+        await vm.fetchItems(true);
+        expect(vm.hasLoadedOnce).toBe(true);
+        const item1CardBefore = vm.cardEls.get("item-1") as MockEl;
+        const item2CardBefore = vm.cardEls.get("item-2") as MockEl;
+        item1CardBefore.rect = {left: 0, top: 0, width: 280, height: 320, bottom: 320};
+        item2CardBefore.rect = {left: 300, top: 0, width: 280, height: 320, bottom: 320};
+
+        const cardTrack = item1CardBefore.querySelector(".carousel-track")!;
+        expect(cardTrack.children.length).toBe(3);
+        expect(cardTrack.style.transform).toBe("translate3d(-0%, 0, 0)");
+
+        // Card carousel slides on next/prev and touchmove drag
+        vm.nextCardImage(vm.items[0]);
+        expect(cardTrack.style.transform).toBe("translate3d(-100%, 0, 0)");
+        vm.onCardTouchStart("item-1", {changedTouches: [{clientX: 200, clientY: 50}]});
+        vm.onCardTouchMove(vm.items[0], {changedTouches: [{clientX: 150, clientY: 52}]});
+        expect(cardTrack.classList.contains("is-dragging")).toBe(true);
+        expect(cardTrack.style.transform).toContain("calc(-100% + -50.0px)");
+        vm.onCardTouchEnd(vm.items[0], {changedTouches: [{clientX: 120, clientY: 52}]});
+        expect(cardTrack.classList.contains("is-dragging")).toBe(false);
+        expect(cardTrack.style.transform).toBe("translate3d(-200%, 0, 0)");
+
+        // Modal carousel slides on navigation without sliding on initial open
+        vm.openItem(vm.items[0]);
+        const modalTrack = byId.get("detail-track")!;
+        expect(modalTrack.children.length).toBe(3);
+        expect(modalTrack.style.transform).toBe("translate3d(-200%, 0, 0)");
+        vm.prevModalImage();
+        expect(modalTrack.style.transform).toBe("translate3d(-100%, 0, 0)");
+        vm.closeItem();
+
+        // Subsequent search does NOT flash skeleton or hide statsCounts
+        vm.search = "Blue";
+        const gridEl = byId.get("items-grid")!;
+        item1CardBefore.getBoundingClientRect = () =>
+            gridEl.children.indexOf(item1CardBefore) === 0
+                ? {left: 0, top: 0, width: 280, height: 320, bottom: 320}
+                : {left: 300, top: 0, width: 280, height: 320, bottom: 320};
+        const searchPromise = vm.fetchItems(true);
+        expect(byId.get("skeleton-grid")!.hidden).toBe(true);
+        expect(byId.get("loading-label")!.hidden).toBe(true);
+        expect(byId.get("stats-counts")!.hidden).toBe(false);
+
+        await searchPromise;
+
+        // item-1 DOM node is reused and FLIP-animated, item-2 becomes exiting ghost, item-3 enters
+        expect(vm.cardEls.get("item-1")).toBe(item1CardBefore);
+        expect(item1CardBefore.animations.length).toBe(2);
+        expect((item1CardBefore.animations[1]?.keyframes as Array<{transform: string}>)[0]?.transform).toContain("-300.0px");
+        expect(item2CardBefore.classList.contains("card-exiting")).toBe(true);
+        expect(item2CardBefore.animations.length).toBe(2);
+        expect((item2CardBefore.animations[1]?.keyframes as Array<{opacity: number}>)[1]?.opacity).toBe(0);
+        const item3Card = vm.cardEls.get("item-3") as MockEl;
+        expect(item3Card.animations.length).toBe(1);
+        expect(byId.get("items-grid")!.children).toEqual([item3Card, item1CardBefore]);
+
+        // Toolbar auth animations: login slides theme-switcher left, slides in + Add Item, morphs Admin Login -> Logout
+        const toolbarEl = new MockEl("div");
+        const themeSwitcherEl = new MockEl("div");
+        const loginOpenBtn = new MockEl("button");
+        const adminActionsEl = new MockEl("div");
+        const createOpenBtn = new MockEl("button");
+        const logoutBtn = new MockEl("button");
+        adminActionsEl.hidden = true;
+        adminActionsEl.append(createOpenBtn, logoutBtn);
+        toolbarEl.append(themeSwitcherEl, loginOpenBtn, adminActionsEl);
+
+        toolbarEl.getBoundingClientRect = () =>
+            adminActionsEl.hidden
+                ? {left: 890, top: 20, width: 310, height: 38, bottom: 58}
+                : {left: 790, top: 20, width: 410, height: 38, bottom: 58};
+        themeSwitcherEl.getBoundingClientRect = () =>
+            adminActionsEl.hidden
+                ? {left: 890, top: 22, width: 180, height: 34, bottom: 56}
+                : {left: 790, top: 22, width: 180, height: 34, bottom: 56};
+        loginOpenBtn.rect = {left: 1080, top: 20, width: 120, height: 38, bottom: 58};
+        createOpenBtn.rect = {left: 980, top: 20, width: 120, height: 38, bottom: 58};
+        logoutBtn.rect = {left: 1110, top: 20, width: 90, height: 38, bottom: 58};
+
+        Object.assign(vm.dom, {
+            toolbar: toolbarEl,
+            themeSwitcher: themeSwitcherEl,
+            loginOpenBtn,
+            adminActions: adminActionsEl,
+            createOpenBtn,
+            logoutBtn,
+        });
+
+        // Non-animated initial sync produces zero animations
+        vm.syncAuthUi(false);
+        expect(themeSwitcherEl.animations.length).toBe(0);
+
+        // Animated login transition
+        vm.token = "tok-admin";
+        vm.syncAuthUi(true);
+        expect(loginOpenBtn.hidden).toBe(true);
+        expect(adminActionsEl.hidden).toBe(false);
+        // Theme switcher smoothly slides 100px left out of the way
+        expect(themeSwitcherEl.animations.length).toBe(1);
+        expect(
+            (themeSwitcherEl.animations[0]?.keyframes as Array<{transform: string}>)[0]?.transform,
+        ).toContain("100.0px");
+        // + Add Item button slides in from right
+        expect(createOpenBtn.animations.length).toBe(1);
+        expect(
+            (createOpenBtn.animations[0]?.keyframes as Array<{transform: string}>)[0]?.transform,
+        ).toContain("24px");
+        // Logout button morphs in from Admin Login's spot & ghost fades out at exact screen offset
+        expect(logoutBtn.animations.length).toBe(1);
+        const loginGhost = toolbarEl.querySelectorAll(".toolbar-ghost")[0];
+        expect(loginGhost).toBeDefined();
+        expect(loginGhost?.style.left).toBe("290.0px");
+
+        // Animated logout transition
+        vm.token = "";
+        vm.syncAuthUi(true);
+        expect(loginOpenBtn.hidden).toBe(false);
+        expect(adminActionsEl.hidden).toBe(true);
+        // Theme switcher slides back right (-100px -> 0)
+        expect(themeSwitcherEl.animations.length).toBe(2);
+        expect(
+            (themeSwitcherEl.animations[1]?.keyframes as Array<{transform: string}>)[0]?.transform,
+        ).toContain("-100.0px");
+        // Admin Login morphs back in and 2 ghosts (+ Add Item & Logout) animate out
+        expect(loginOpenBtn.animations.length).toBe(1);
+        const logoutGhosts = toolbarEl.querySelectorAll(".toolbar-ghost");
+        expect(logoutGhosts.length).toBe(2);
+
+        // Theme slider snaps on initial sync and slides + transitions theme smoothly on change
+        const themeSliderEl = new MockEl("span");
+        const lightBtn = new MockEl("button");
+        lightBtn.dataset = {themeBtn: "light"};
+        lightBtn.offsetLeft = 3;
+        lightBtn.offsetWidth = 58;
+        const darkBtn = new MockEl("button");
+        darkBtn.dataset = {themeBtn: "dark"};
+        darkBtn.offsetLeft = 63;
+        darkBtn.offsetWidth = 56;
+        const autoBtn = new MockEl("button");
+        autoBtn.dataset = {themeBtn: "system"};
+        autoBtn.offsetLeft = 121;
+        autoBtn.offsetWidth = 56;
+
+        const rootClassList = new MockClassList();
+        (mockDoc.documentElement as any).classList = rootClassList;
+
+        Object.assign(vm.dom, {
+            themeSlider: themeSliderEl,
+            themeButtons: [lightBtn, darkBtn, autoBtn],
+        });
+
+        vm.themePref = "light";
+        dataset.theme = "light";
+        vm.syncThemeUi(false);
+        expect(themeSwitcherEl.classList.contains("has-slider")).toBe(true);
+        expect(themeSliderEl.style.width).toBe("58px");
+        expect(themeSliderEl.style.transform).toBe("translate3d(3px, 0, 0)");
+        expect(rootClassList.contains("is-theme-transitioning")).toBe(false);
+
+        vm.setTheme("dark");
+        expect(dataset.theme).toBe("dark");
+        expect(themeSliderEl.style.width).toBe("56px");
+        expect(themeSliderEl.style.transform).toBe("translate3d(63px, 0, 0)");
+        expect(rootClassList.contains("is-theme-transitioning")).toBe(true);
+
+        await new Promise((r) => setTimeout(r, 340));
+        expect(rootClassList.contains("is-theme-transitioning")).toBe(false);
+    });
+
+    test("client upload workflow creates items with progress, appends photos, and updates sliding carousel", async () => {
+        const uploadedFormDatas: FormData[] = [];
+        const createdItem = {
+            id: "uploaded-1",
+            title: "Water Bottle",
+            category: "Bags & Bottles",
+            location: "Library",
+            description: "Blue bottle",
+            images: ["u1.jpg"],
+            created_at: "2026-12-07T19:00:00.000Z",
+        };
+        const appendedItem = {
+            ...createdItem,
+            images: ["u1.jpg", "u2.jpg", "u3.jpg"],
+        };
+
+        class MockXHR {
+            upload = {
+                listeners: new Map<string, (evt: any) => void>(),
+                addEventListener(type: string, fn: (evt: any) => void) {
+                    this.listeners.set(type, fn);
+                },
+            };
+            listeners = new Map<string, () => void>();
+            status = 201;
+            responseText = JSON.stringify(createdItem);
+            headers: Record<string, string> = {};
+
+            open() {}
+            setRequestHeader(k: string, v: string) {
+                this.headers[k] = v;
+            }
+            addEventListener(type: string, fn: () => void) {
+                this.listeners.set(type, fn);
+            }
+            send(fd: FormData) {
+                uploadedFormDatas.push(fd);
+                this.upload.listeners.get("progress")?.({
+                    lengthComputable: true,
+                    loaded: 50,
+                    total: 100,
+                });
+                this.upload.listeners.get("progress")?.({
+                    lengthComputable: true,
+                    loaded: 100,
+                    total: 100,
+                });
+                this.listeners.get("load")?.();
+            }
+        }
+
+        const prevXhr = (globalThis as any).XMLHttpRequest;
+        (globalThis as any).XMLHttpRequest = MockXHR;
+        try {
+            const {vm, revokedUrls} = loadClientApp(async (url: string) => {
+                if (url === "/api/items/uploaded-1/photos") {
+                    return Response.json(appendedItem);
+                }
+                if (url.startsWith("/api/stats")) {
+                    return Response.json({totalItems: 1, totalPhotos: 3, categories: {}});
+                }
+                return Response.json({
+                    items: [createdItem],
+                    total: 1,
+                    hasMore: false,
+                    queryMs: 0.9,
+                });
+            });
+
+            vm.token = "admin-tok";
+            vm.draft = {
+                title: "Water Bottle",
+                category: "Bags & Bottles",
+                location: "Library",
+                description: "Blue bottle",
+            };
+            vm.queuePhotoFiles([
+                {name: "bottle.jpg", type: "image/jpeg", size: 4096, lastModified: 1},
+            ]);
+            expect(vm.photoPreviews.length).toBe(1);
+
+            await vm.createItem();
+            expect(uploadedFormDatas.length).toBe(1);
+            expect(uploadedFormDatas[0]?.get("title")).toBe("Water Bottle");
+            expect(uploadedFormDatas[0]?.getAll("photos").length).toBe(1);
+            expect(vm.photoPreviews.length).toBe(0);
+            expect(revokedUrls.length).toBe(1);
+            expect(vm.items.length).toBe(1);
+            expect(vm.showCreate).toBe(false);
+
+            // Append 2 more photos while item is selected
+            vm.selectedItem = createdItem;
+            vm.modalOpen = true;
+            await vm.appendPhotosToSelected({
+                target: {
+                    files: [
+                        {name: "p2.jpg", type: "image/jpeg", size: 2048, lastModified: 2},
+                        {name: "p3.jpg", type: "image/jpeg", size: 2048, lastModified: 3},
+                    ],
+                    value: "fake",
+                },
+            });
+            expect(vm.selectedItem.images).toEqual(["u1.jpg", "u2.jpg", "u3.jpg"]);
+            expect(vm.modalIndex).toBe(1);
+            expect(vm.cardIndex(appendedItem)).toBe(1);
+        } finally {
+            (globalThis as any).XMLHttpRequest = prevXhr;
+        }
     });
 });

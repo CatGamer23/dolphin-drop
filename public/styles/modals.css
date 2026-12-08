@@ -107,6 +107,30 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    touch-action: pan-y;
+}
+
+.modal-track {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+}
+
+.modal-track.is-dragging,
+.modal-track.is-instant {
+    transition: none;
+}
+
+.modal-slide {
+    flex: 0 0 100%;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
 }
 
 .detail-img {
@@ -114,11 +138,14 @@
     height: 100%;
     object-fit: contain;
     display: block;
+    user-select: none;
+    -webkit-user-drag: none;
 }
 
 .stage-nav {
     position: absolute;
     top: 50%;
+    z-index: 2;
     transform: translateY(-50%);
     width: 42px;
     height: 42px;
@@ -148,6 +175,7 @@
     position: absolute;
     bottom: 0.75rem;
     right: 0.75rem;
+    z-index: 2;
     padding: 0.24rem 0.65rem;
     border-radius: 999px;
     background: var(--glass-pill);

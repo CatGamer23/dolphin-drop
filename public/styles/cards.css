@@ -1,7 +1,16 @@
+.grid-stage {
+    position: relative;
+}
+
 .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(272px, 1fr));
     gap: 1.05rem;
+    transition: opacity 0.18s ease;
+}
+
+.grid.is-filtering {
+    opacity: 0.65;
 }
 
 .card {
@@ -11,12 +20,18 @@
     overflow: hidden;
     cursor: pointer;
     box-shadow: var(--shadow-sm);
-    animation: cardReveal 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
     transition: transform 0.16s ease,
     border-color 0.16s ease,
     box-shadow 0.16s ease;
     display: flex;
     flex-direction: column;
+}
+
+.card-exiting {
+    position: absolute;
+    margin: 0;
+    pointer-events: none;
+    z-index: 1;
 }
 
 .card:hover {
@@ -31,6 +46,27 @@
     width: 100%;
     aspect-ratio: 4 / 3;
     background: var(--surface-alt);
+    overflow: hidden;
+    touch-action: pan-y;
+}
+
+.carousel-track {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+}
+
+.carousel-track.is-dragging,
+.carousel-track.is-instant {
+    transition: none;
+}
+
+.carousel-slide {
+    flex: 0 0 100%;
+    width: 100%;
+    height: 100%;
     overflow: hidden;
 }
 
@@ -126,6 +162,8 @@
     border: none;
     background: rgba(255, 255, 255, 0.48);
     flex-shrink: 0;
+    transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease;
 }
 
 .dot.is-active {
@@ -245,6 +283,10 @@
     background: var(--surface);
     border: 1px dashed var(--border-strong);
     border-radius: 16px;
+}
+
+.empty-state:not([hidden]) {
+    animation: cardReveal 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .empty-state svg {

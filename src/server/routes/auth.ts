@@ -24,7 +24,10 @@ export async function handleLogin(
     const token = verifyAdminLogin(body?.password);
     if (!token) {
         recordLoginFailure(clientIp);
-        return jsonError("Invalid password", 401);
+        return jsonError(
+            "Incorrect password — please speak with Campus Safety.",
+            401,
+        );
     }
 
     clearLoginFailures(clientIp);

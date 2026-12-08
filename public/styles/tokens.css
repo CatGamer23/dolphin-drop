@@ -117,8 +117,37 @@ body {
     color: var(--text);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    transition: background-color 0.2s ease,
-    color 0.2s ease;
+}
+
+:root.is-theme-transitioning,
+:root.is-theme-transitioning body,
+:root.is-theme-transitioning header,
+:root.is-theme-transitioning .controls-panel,
+:root.is-theme-transitioning .stats-bar,
+:root.is-theme-transitioning .stat-pill,
+:root.is-theme-transitioning .card,
+:root.is-theme-transitioning .carousel,
+:root.is-theme-transitioning .badge,
+:root.is-theme-transitioning .card-title,
+:root.is-theme-transitioning .card-desc,
+:root.is-theme-transitioning .card-date,
+:root.is-theme-transitioning .card-meta,
+:root.is-theme-transitioning .empty-state,
+:root.is-theme-transitioning .sheet,
+:root.is-theme-transitioning .modal-stage,
+:root.is-theme-transitioning .modal-thumb-btn,
+:root.is-theme-transitioning .btn-neutral,
+:root.is-theme-transitioning .search-clear,
+:root.is-theme-transitioning .admin-append-photos,
+:root.is-theme-transitioning .dropzone,
+:root.is-theme-transitioning .progress-bar,
+:root.is-theme-transitioning input,
+:root.is-theme-transitioning select,
+:root.is-theme-transitioning textarea {
+    transition: background-color 0.28s ease,
+    color 0.28s ease,
+    border-color 0.28s ease,
+    box-shadow 0.28s ease !important;
 }
 
 :focus-visible {
@@ -156,5 +185,21 @@ body {
         animation: none !important;
         transition: none !important;
         transform: none !important;
+    }
+
+    .carousel-track,
+    .modal-track,
+    .dot,
+    .grid,
+    .empty-state,
+    .theme-switcher,
+    .theme-slider,
+    .theme-btn,
+    .admin-actions,
+    .toolbar-ghost,
+    :root.is-theme-transitioning,
+    :root.is-theme-transitioning * {
+        animation: none !important;
+        transition: none !important;
     }
 }

@@ -11,6 +11,18 @@ function applyTheme(pref) {
 // Apply stored theme before CSS paints to prevent light/dark flash
 applyTheme(localStorage.getItem("dd_theme") ?? "system");
 
+function cardSignature(item) {
+  return [
+    item.id,
+    item.title,
+    item.category,
+    item.location,
+    item.description,
+    item.created_at ?? "",
+    (item.images ?? []).join(","),
+  ].join("\0");
+}
+
 function dolphinDrop() {
   return {
     ...carouselMixin(),
@@ -23,6 +35,7 @@ function dolphinDrop() {
     hasMore: false,
     loading: true,
     loadingMore: false,
+    hasLoadedOnce: false,
     queryMs: null,
     stats: {
       totalItems: 0,
@@ -34,10 +47,12 @@ function dolphinDrop() {
     category: "",
     sort: "newest",
     searchTimer: null,
+    searchingUiTimer: null,
     fetchController: null,
     observer: null,
 
     themePref: localStorage.getItem("dd_theme") ?? "system",
+    themeTransitionTimer: null,
 
     selectedItem: null,
     modalOpen: false,
@@ -52,6 +67,7 @@ function dolphinDrop() {
     /** @type {Record<string, any> | null} */
     dom: null,
     cardEls: new Map(),
+    cardSignatures: new Map(),
     $refs: {},
 
     $nextTick(fn) {
@@ -65,13 +81,16 @@ function dolphinDrop() {
     async init() {
       this.bindDom();
       this.bindEvents();
-      this.syncThemeUi();
-      this.syncAuthUi();
+      this.syncThemeUi(false);
+      this.syncAuthUi(false);
       this.syncOverlayVisibility();
 
       const media = window.matchMedia("(prefers-color-scheme: dark)");
       media.addEventListener("change", () => {
         if (this.themePref === "system") {
+          const prevResolved = document.documentElement.dataset.theme;
+          const nextResolved = resolveTheme("system");
+          this.triggerThemeTransition(prevResolved, nextResolved);
           applyTheme("system");
         }
       });
@@ -83,6 +102,9 @@ function dolphinDrop() {
     bindDom() {
       const byId = (id) => document.getElementById(id);
       this.dom = {
+        toolbar: byId("toolbar"),
+        themeSwitcher: byId("theme-switcher"),
+        themeSlider: byId("theme-slider"),
         themeButtons: Array.from(document.querySelectorAll("[data-theme-btn]")),
         loginOpenBtn: byId("login-open-btn"),
         adminActions: byId("admin-actions"),
@@ -102,6 +124,7 @@ function dolphinDrop() {
         resetFiltersBtn: byId("reset-filters-btn"),
 
         skeletonGrid: byId("skeleton-grid"),
+        gridStage: byId("grid-stage"),
         emptyState: byId("empty-state"),
         emptyClearBtn: byId("empty-clear-btn"),
         itemsGrid: byId("items-grid"),
@@ -116,7 +139,7 @@ function dolphinDrop() {
         detailCloseBtn: byId("detail-close-btn"),
         detailCarousel: byId("detail-carousel"),
         detailStage: byId("detail-stage"),
-        detailImg: byId("detail-img"),
+        detailTrack: byId("detail-track"),
         detailPrevBtn: byId("detail-prev-btn"),
         detailNextBtn: byId("detail-next-btn"),
         detailCounter: byId("detail-counter"),
@@ -220,8 +243,18 @@ function dolphinDrop() {
           {passive: true},
       );
       d.detailStage.addEventListener(
+          "touchmove",
+          (evt) => this.onModalTouchMove(evt),
+          {passive: true},
+      );
+      d.detailStage.addEventListener(
           "touchend",
           (evt) => this.onModalTouchEnd(evt),
+          {passive: true},
+      );
+      d.detailStage.addEventListener(
+          "touchcancel",
+          () => this.onModalTouchCancel(),
           {passive: true},
       );
       d.detailAppendInput.addEventListener("change", (evt) => {
@@ -278,32 +311,259 @@ function dolphinDrop() {
       d.clearPhotosBtn.addEventListener("click", () => this.clearQueuedPhotos());
 
       window.addEventListener("keydown", (evt) => this.handleKeydown(evt));
+      window.addEventListener("resize", () => this.syncThemeUi(false));
+    },
+
+    triggerThemeTransition(prevResolved, nextResolved) {
+      if (prevResolved === nextResolved || prefersReducedMotion()) return;
+      const root = document.documentElement;
+      clearTimeout(this.themeTransitionTimer);
+      root.classList?.add("is-theme-transitioning");
+      this.themeTransitionTimer = setTimeout(() => {
+        root.classList?.remove("is-theme-transitioning");
+      }, 320);
     },
 
     setTheme(pref) {
+      const prevResolved = document.documentElement.dataset.theme;
+      const nextResolved = resolveTheme(pref);
+      this.triggerThemeTransition(prevResolved, nextResolved);
       this.themePref = pref;
       localStorage.setItem("dd_theme", pref);
       applyTheme(pref);
-      this.syncThemeUi();
+      this.syncThemeUi(true);
     },
 
-    syncThemeUi() {
+    syncThemeUi(animate = false) {
       if (!this.dom) return;
+      let activeBtn = null;
       for (const btn of this.dom.themeButtons) {
         const active = btn.dataset.themeBtn === this.themePref;
         btn.classList.toggle("is-active", active);
         btn.setAttribute("aria-pressed", String(active));
+        if (active) activeBtn = btn;
+      }
+
+      const slider = this.dom.themeSlider;
+      const switcher = this.dom.themeSwitcher;
+      if (!slider || !activeBtn) return;
+
+      const x = activeBtn.offsetLeft ?? 0;
+      const w = activeBtn.offsetWidth ?? 0;
+      if (w <= 0) {
+        switcher?.classList?.remove("has-slider");
+        return;
+      }
+
+      switcher?.classList?.add("has-slider");
+      const instant = !animate || prefersReducedMotion();
+      if (instant) {
+        slider.classList.add("is-instant");
+      }
+      slider.style.width = `${w}px`;
+      slider.style.transform = `translate3d(${x}px, 0, 0)`;
+      if (instant) {
+        void slider.offsetWidth;
+        slider.classList.remove("is-instant");
       }
     },
 
-    syncAuthUi() {
+    clearToolbarGhosts(toolbar) {
+      if (!toolbar?.querySelectorAll) return;
+      for (const ghost of toolbar.querySelectorAll(".toolbar-ghost")) {
+        ghost.getAnimations?.().forEach((anim) => anim.cancel());
+        ghost.remove();
+      }
+    },
+
+    animateToolbarGhost(toolbar, el, rect, toolbarRect, toTransform, duration = 200) {
+      if (!toolbar || !el || !rect || !toolbarRect || rect.width <= 0) return;
+      const ghost = el.cloneNode?.(true);
+      if (!ghost) return;
+      ghost.removeAttribute?.("id");
+      ghost.setAttribute?.("aria-hidden", "true");
+      ghost.disabled = true;
+      ghost.classList?.add("toolbar-ghost");
+      if (ghost.style) {
+        ghost.style.left = `${(rect.left - toolbarRect.left).toFixed(1)}px`;
+        ghost.style.top = `${(rect.top - toolbarRect.top).toFixed(1)}px`;
+        ghost.style.width = `${rect.width.toFixed(1)}px`;
+        ghost.style.height = `${rect.height.toFixed(1)}px`;
+      }
+      toolbar.appendChild(ghost);
+      const anim = ghost.animate?.(
+          [
+            {opacity: 1, transform: "translate3d(0, 0, 0) scale(1)"},
+            {opacity: 0, transform: toTransform},
+          ],
+          {
+            duration,
+            easing: "cubic-bezier(0.4, 0, 1, 1)",
+            fill: "forwards",
+          },
+      );
+      if (anim) {
+        anim.onfinish = () => ghost.remove();
+        anim.oncancel = () => ghost.remove();
+      } else {
+        ghost.remove();
+      }
+    },
+
+    syncAuthUi(animate = false) {
       if (!this.dom) return;
+      const d = this.dom;
       const loggedIn = Boolean(this.token);
-      this.dom.loginOpenBtn.hidden = loggedIn;
-      this.dom.adminActions.hidden = !loggedIn;
+      const wasLoggedIn = !d.adminActions.hidden;
+      const shouldAnimate =
+          animate && wasLoggedIn !== loggedIn && !prefersReducedMotion();
+
+      let themeFirst = null;
+      let loginFirst = null;
+      let createFirst = null;
+      let logoutFirst = null;
+
+      if (shouldAnimate) {
+        themeFirst = d.themeSwitcher?.getBoundingClientRect?.() ?? null;
+        loginFirst = !wasLoggedIn
+            ? d.loginOpenBtn?.getBoundingClientRect?.() ?? null
+            : null;
+        createFirst = wasLoggedIn
+            ? d.createOpenBtn?.getBoundingClientRect?.() ?? null
+            : null;
+        logoutFirst = wasLoggedIn
+            ? d.logoutBtn?.getBoundingClientRect?.() ?? null
+            : null;
+
+        this.clearToolbarGhosts(d.toolbar);
+        for (const el of [
+          d.themeSwitcher,
+          d.loginOpenBtn,
+          d.createOpenBtn,
+          d.logoutBtn,
+        ]) {
+          el?.getAnimations?.().forEach((anim) => anim.cancel());
+        }
+      }
+
+      d.loginOpenBtn.hidden = loggedIn;
+      d.adminActions.hidden = !loggedIn;
       if (this.modalOpen && this.selectedItem) {
         this.syncDetailAppendUi();
-        this.dom.detailDeleteBtn.hidden = !loggedIn;
+        d.detailDeleteBtn.hidden = !loggedIn;
+      }
+
+      if (!shouldAnimate) return;
+
+      const toolbarRect = d.toolbar?.getBoundingClientRect?.() ?? null;
+      const themeLast = d.themeSwitcher?.getBoundingClientRect?.() ?? null;
+      if (themeFirst && themeLast && d.themeSwitcher?.animate) {
+        const dx = themeFirst.left - themeLast.left;
+        const dy = themeFirst.top - themeLast.top;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+          d.themeSwitcher.animate(
+              [
+                {
+                  transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`,
+                },
+                {transform: "translate3d(0, 0, 0)"},
+              ],
+              {
+                duration: 340,
+                easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+              },
+          );
+        }
+      }
+
+      if (loggedIn) {
+        const logoutLast = d.logoutBtn?.getBoundingClientRect?.() ?? null;
+        const gdx =
+            loginFirst && logoutLast ? logoutLast.left - loginFirst.left : 0;
+        const gdy =
+            loginFirst && logoutLast ? logoutLast.top - loginFirst.top : 0;
+        this.animateToolbarGhost(
+            d.toolbar,
+            d.loginOpenBtn,
+            loginFirst,
+            toolbarRect,
+            `translate3d(${gdx.toFixed(1)}px, ${gdy.toFixed(1)}px, 0) scale(0.92)`,
+            200,
+        );
+
+        const ldx =
+            loginFirst && logoutLast ? loginFirst.left - logoutLast.left : 12;
+        const ldy =
+            loginFirst && logoutLast ? loginFirst.top - logoutLast.top : 0;
+        d.logoutBtn?.animate?.(
+            [
+              {
+                opacity: 0,
+                transform: `translate3d(${ldx.toFixed(1)}px, ${ldy.toFixed(1)}px, 0) scale(0.94)`,
+              },
+              {opacity: 1, transform: "translate3d(0, 0, 0) scale(1)"},
+            ],
+            {
+              duration: 300,
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+              fill: "backwards",
+            },
+        );
+
+        d.createOpenBtn?.animate?.(
+            [
+              {opacity: 0, transform: "translate3d(24px, 0, 0) scale(0.92)"},
+              {opacity: 1, transform: "translate3d(0, 0, 0) scale(1)"},
+            ],
+            {
+              duration: 340,
+              delay: 30,
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+              fill: "backwards",
+            },
+        );
+      } else {
+        const loginLast = d.loginOpenBtn?.getBoundingClientRect?.() ?? null;
+        this.animateToolbarGhost(
+            d.toolbar,
+            d.createOpenBtn,
+            createFirst,
+            toolbarRect,
+            "translate3d(22px, 0, 0) scale(0.9)",
+            220,
+        );
+
+        const gdx =
+            logoutFirst && loginLast ? loginLast.left - logoutFirst.left : 0;
+        const gdy =
+            logoutFirst && loginLast ? loginLast.top - logoutFirst.top : 0;
+        this.animateToolbarGhost(
+            d.toolbar,
+            d.logoutBtn,
+            logoutFirst,
+            toolbarRect,
+            `translate3d(${gdx.toFixed(1)}px, ${gdy.toFixed(1)}px, 0) scale(0.92)`,
+            200,
+        );
+
+        const adx =
+            logoutFirst && loginLast ? logoutFirst.left - loginLast.left : -12;
+        const ady =
+            logoutFirst && loginLast ? logoutFirst.top - loginLast.top : 0;
+        d.loginOpenBtn?.animate?.(
+            [
+              {
+                opacity: 0,
+                transform: `translate3d(${adx.toFixed(1)}px, ${ady.toFixed(1)}px, 0) scale(0.94)`,
+              },
+              {opacity: 1, transform: "translate3d(0, 0, 0) scale(1)"},
+            ],
+            {
+              duration: 300,
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+              fill: "backwards",
+            },
+        );
       }
     },
 
@@ -370,16 +630,18 @@ function dolphinDrop() {
     syncGridAndStatsUi() {
       if (!this.dom) return;
       const d = this.dom;
-      const isInitialLoad = this.loading && this.items.length === 0;
-      const isEmpty = !this.loading && this.items.length === 0;
+      const isInitialLoad =
+          !this.hasLoadedOnce && this.loading && this.items.length === 0;
+      const isEmpty =
+          (!this.loading || this.hasLoadedOnce) && this.items.length === 0;
 
       d.skeletonGrid.hidden = !isInitialLoad;
       d.emptyState.hidden = !isEmpty;
       d.emptyClearBtn.hidden = !(this.search || this.category);
       d.itemsGrid.hidden = this.items.length === 0;
 
-      d.loadingLabel.hidden = !this.loading;
-      d.statsCounts.hidden = this.loading;
+      d.loadingLabel.hidden = !isInitialLoad;
+      d.statsCounts.hidden = isInitialLoad;
       d.shownCount.textContent = this.items.length.toLocaleString();
       d.totalCount.textContent = this.totalItems.toLocaleString();
 
@@ -407,14 +669,25 @@ function dolphinDrop() {
 
       const carouselChildren = [];
       if (hasImages) {
-        carouselChildren.push(
-            createEl("img", {
-              alt: `${item.title} — photo ${activeIdx + 1} of ${item.images.length}`,
-              decoding: "async",
-              loading: "lazy",
-              src: `/thumbs/${item.images[activeIdx]}`,
-            }),
+        const slides = item.images.map((img, idx) =>
+            createEl(
+                "div",
+                {className: "carousel-slide"},
+                createEl("img", {
+                  alt: `${item.title} — photo ${idx + 1} of ${item.images.length}`,
+                  decoding: "async",
+                  loading: idx === activeIdx ? "eager" : "lazy",
+                  src: `/thumbs/${img}`,
+                }),
+            ),
         );
+        const track = createEl(
+            "div",
+            {className: "carousel-track"},
+            ...slides,
+        );
+        track.style.transform = `translate3d(-${activeIdx * 100}%, 0, 0)`;
+        carouselChildren.push(track);
       } else {
         carouselChildren.push(
             createEl(
@@ -490,8 +763,18 @@ function dolphinDrop() {
           {passive: true},
       );
       carousel.addEventListener(
+          "touchmove",
+          (evt) => this.onCardTouchMove(item, evt),
+          {passive: true},
+      );
+      carousel.addEventListener(
           "touchend",
           (evt) => this.onCardTouchEnd(item, evt),
+          {passive: true},
+      );
+      carousel.addEventListener(
+          "touchcancel",
+          () => this.onCardTouchCancel(item),
           {passive: true},
       );
 
@@ -521,7 +804,10 @@ function dolphinDrop() {
       );
 
       const card = createEl("article", {className: "card"}, carousel, body);
-      card.addEventListener("click", (evt) => this.openItem(item, evt));
+      card.addEventListener("click", (evt) => {
+        if (Date.now() < this.suppressCardClickUntil) return;
+        this.openItem(item, evt);
+      });
       return card;
     },
 
@@ -531,10 +817,15 @@ function dolphinDrop() {
       if (!card || !item || item.images.length === 0) return;
 
       const idx = this.cardIndex(item);
-      const img = card.querySelector(".carousel > img");
-      if (img) {
-        img.src = `/thumbs/${item.images[idx]}`;
-        img.alt = `${item.title} — photo ${idx + 1} of ${item.images.length}`;
+      const track = card.querySelector(".carousel-track");
+      if (track) {
+        track.style.transform = `translate3d(-${idx * 100}%, 0, 0)`;
+        const imgs = track.querySelectorAll("img");
+        imgs.forEach((img, i) => {
+          if (Math.abs(i - idx) <= 1) {
+            img.loading = "eager";
+          }
+        });
       }
       const pill = card.querySelector(".photo-count-pill");
       if (pill) {
@@ -549,6 +840,7 @@ function dolphinDrop() {
       if (!existing || !this.dom) return;
       const next = this.buildCardElement(item);
       this.cardEls.set(item.id, next);
+      this.cardSignatures.set(item.id, cardSignature(item));
       existing.replaceWith(next);
     },
 
@@ -558,22 +850,214 @@ function dolphinDrop() {
         card.remove();
         this.cardEls.delete(id);
       }
+      this.cardSignatures.delete(id);
+    },
+
+    isRectNearViewport(rect) {
+      if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+      const vh = window.innerHeight || 900;
+      return rect.bottom >= -120 && rect.top <= vh + 240;
+    },
+
+    animateCardsEnter(cards, stepMs = 18, maxStagger = 10) {
+      if (prefersReducedMotion()) return;
+      cards.forEach((card, idx) => {
+        card.animate?.(
+            [
+              {opacity: 0, transform: "translate3d(0, 14px, 0) scale(0.96)"},
+              {opacity: 1, transform: "translate3d(0, 0, 0) scale(1)"},
+            ],
+            {
+              duration: 280,
+              delay: Math.min(idx, maxStagger) * stepMs,
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+              fill: "backwards",
+            },
+        );
+      });
+    },
+
+    clearExitingCards(stage) {
+      if (!stage?.querySelectorAll) return;
+      for (const ghost of stage.querySelectorAll(".card-exiting")) {
+        ghost.getAnimations?.().forEach((anim) => anim.cancel());
+        ghost.remove();
+      }
     },
 
     renderGridItems(itemsToRender, reset) {
       if (!this.dom) return;
-      if (reset) {
-        this.cardEls.clear();
-        this.dom.itemsGrid.replaceChildren();
+      const grid = this.dom.itemsGrid;
+      const stage = this.dom.gridStage;
+
+      if (!reset) {
+        if (itemsToRender.length === 0) return;
+        const addedCards = [];
+        const frag = document.createDocumentFragment();
+        for (const item of itemsToRender) {
+          const card = this.buildCardElement(item);
+          this.cardEls.set(item.id, card);
+          this.cardSignatures.set(item.id, cardSignature(item));
+          addedCards.push(card);
+          frag.appendChild(card);
+        }
+        grid.appendChild(frag);
+        this.animateCardsEnter(addedCards, 18, 8);
+        return;
       }
-      if (itemsToRender.length === 0) return;
-      const frag = document.createDocumentFragment();
-      for (const item of itemsToRender) {
-        const card = this.buildCardElement(item);
-        this.cardEls.set(item.id, card);
-        frag.appendChild(card);
+
+      const reduceMotion = prefersReducedMotion();
+      const stageRect = stage?.getBoundingClientRect?.() ?? null;
+      const prevStageHeight = stageRect?.height ?? 0;
+
+      // Capture visual positions BEFORE canceling running animations
+      const firstRects = new Map();
+      if (!reduceMotion && !grid.hidden && this.cardEls.size > 0) {
+        for (const [id, card] of this.cardEls) {
+          const rect = card.getBoundingClientRect?.();
+          if (rect && rect.width > 0 && rect.height > 0) {
+            firstRects.set(id, rect);
+          }
+        }
       }
-      this.dom.itemsGrid.appendChild(frag);
+
+      this.clearExitingCards(stage);
+      stage?.getAnimations?.().forEach((anim) => anim.cancel());
+      for (const card of this.cardEls.values()) {
+        card.getAnimations?.().forEach((anim) => anim.cancel());
+      }
+
+      const nextIds = new Set(itemsToRender.map((it) => it.id));
+      const exitingCards = [];
+
+      for (const [id, oldCard] of [...this.cardEls.entries()]) {
+        if (nextIds.has(id)) continue;
+        const rect = firstRects.get(id);
+        if (
+            !reduceMotion &&
+            stage &&
+            stageRect &&
+            exitingCards.length < 24 &&
+            this.isRectNearViewport(rect)
+        ) {
+          oldCard.classList.add("card-exiting");
+          oldCard.setAttribute?.("aria-hidden", "true");
+          if (oldCard.style) {
+            oldCard.style.left = `${(rect.left - stageRect.left).toFixed(1)}px`;
+            oldCard.style.top = `${(rect.top - stageRect.top).toFixed(1)}px`;
+            oldCard.style.width = `${rect.width.toFixed(1)}px`;
+            oldCard.style.height = `${rect.height.toFixed(1)}px`;
+          }
+          exitingCards.push(oldCard);
+        } else {
+          oldCard.remove();
+        }
+        this.cardEls.delete(id);
+        this.cardSignatures.delete(id);
+      }
+
+      grid.hidden = itemsToRender.length === 0;
+      const reusedCards = [];
+      const enteringCards = [];
+
+      for (let i = 0; i < itemsToRender.length; i++) {
+        const item = itemsToRender[i];
+        const sig = cardSignature(item);
+        const existing = this.cardEls.get(item.id);
+
+        if (existing && this.cardSignatures.get(item.id) === sig) {
+          const slot = grid.children?.[i] ?? null;
+          if (slot !== existing) {
+            grid.insertBefore(existing, slot);
+          }
+          reusedCards.push({id: item.id, card: existing});
+        } else {
+          if (existing) {
+            existing.remove();
+          }
+          const nextCard = this.buildCardElement(item);
+          const slot = grid.children?.[i] ?? null;
+          grid.insertBefore(nextCard, slot);
+          this.cardEls.set(item.id, nextCard);
+          this.cardSignatures.set(item.id, sig);
+          enteringCards.push(nextCard);
+        }
+      }
+
+      this.syncGridAndStatsUi();
+
+      if (reduceMotion) {
+        for (const ghost of exitingCards) ghost.remove();
+        return;
+      }
+
+      const nextStageHeight = stage?.getBoundingClientRect?.()?.height ?? 0;
+
+      // Measure all Last rects before mutating/animating to avoid layout thrash
+      const flipMoves = [];
+      for (const {id, card} of reusedCards) {
+        const first = firstRects.get(id);
+        if (!first) continue;
+        const last = card.getBoundingClientRect?.();
+        if (!last || last.width <= 0 || last.height <= 0) continue;
+        if (!this.isRectNearViewport(first) && !this.isRectNearViewport(last)) {
+          continue;
+        }
+        const dx = first.left - last.left;
+        const dy = first.top - last.top;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+          flipMoves.push({card, dx, dy});
+        }
+      }
+
+      for (const ghost of exitingCards) {
+        stage.appendChild(ghost);
+        const anim = ghost.animate?.(
+            [
+              {opacity: 1, transform: "scale(1)"},
+              {opacity: 0, transform: "scale(0.92)"},
+            ],
+            {
+              duration: 180,
+              easing: "cubic-bezier(0.4, 0, 1, 1)",
+              fill: "forwards",
+            },
+        );
+        if (anim) {
+          anim.onfinish = () => ghost.remove();
+          anim.oncancel = () => ghost.remove();
+        } else {
+          ghost.remove();
+        }
+      }
+
+      if (prevStageHeight > nextStageHeight + 4 && stage?.animate) {
+        stage.animate(
+            [
+              {minHeight: `${prevStageHeight.toFixed(1)}px`},
+              {minHeight: `${nextStageHeight.toFixed(1)}px`},
+            ],
+            {
+              duration: 280,
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            },
+        );
+      }
+
+      for (const {card, dx, dy} of flipMoves) {
+        card.animate?.(
+            [
+              {transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`},
+              {transform: "translate3d(0, 0, 0)"},
+            ],
+            {
+              duration: 320,
+              easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            },
+        );
+      }
+
+      this.animateCardsEnter(enteringCards, 18, 10);
     },
 
     async fetchItems(reset = true) {
@@ -582,6 +1066,12 @@ function dolphinDrop() {
         this.fetchController = new AbortController();
         this.loading = true;
         this.page = 1;
+        clearTimeout(this.searchingUiTimer);
+        if (this.hasLoadedOnce) {
+          this.searchingUiTimer = setTimeout(() => {
+            this.dom?.itemsGrid?.classList?.add("is-filtering");
+          }, 120);
+        }
       } else {
         this.loadingMore = true;
       }
@@ -595,6 +1085,7 @@ function dolphinDrop() {
         limit: String(PAGE_SIZE),
       });
 
+      let aborted = false;
       try {
         const data = await apiJson(`/api/items?${params}`, {
           signal: this.fetchController?.signal,
@@ -613,15 +1104,25 @@ function dolphinDrop() {
         this.totalItems = data.total;
         this.hasMore = data.hasMore;
         this.queryMs = data.queryMs;
+        this.loading = false;
+        this.loadingMore = false;
+        this.hasLoadedOnce = true;
         this.renderGridItems(appended, reset);
       } catch (err) {
-        if (err?.name !== "AbortError") {
+        if (err?.name === "AbortError") {
+          aborted = true;
+        } else {
           this.errorMsg = err?.message ?? "Failed to load listings";
         }
       } finally {
-        this.loading = false;
-        this.loadingMore = false;
-        this.syncGridAndStatsUi();
+        if (!aborted) {
+          clearTimeout(this.searchingUiTimer);
+          this.dom?.itemsGrid?.classList?.remove("is-filtering");
+          this.loading = false;
+          this.loadingMore = false;
+          this.hasLoadedOnce = true;
+          this.syncGridAndStatsUi();
+        }
       }
     },
 
@@ -639,6 +1140,7 @@ function dolphinDrop() {
     },
 
     resetFilters() {
+      clearTimeout(this.searchTimer);
       this.search = "";
       this.category = "";
       this.sort = "newest";
@@ -670,6 +1172,26 @@ function dolphinDrop() {
       d.detailNextBtn.hidden = !multi;
       d.detailThumbs.hidden = !multi;
 
+      d.detailTrack.replaceChildren();
+      if (hasImages) {
+        const trackFrag = document.createDocumentFragment();
+        imgs.forEach((img, idx) => {
+          const slide = createEl(
+              "div",
+              {className: "modal-slide"},
+              createEl("img", {
+                alt: `${item.title} — photo ${idx + 1} of ${imgs.length}`,
+                className: "detail-img",
+                decoding: "async",
+                loading: Math.abs(idx - this.modalIndex) <= 1 ? "eager" : "lazy",
+                src: `/uploads/${img}`,
+              }),
+          );
+          trackFrag.appendChild(slide);
+        });
+        d.detailTrack.appendChild(trackFrag);
+      }
+
       d.detailThumbs.replaceChildren();
       if (multi) {
         const frag = document.createDocumentFragment();
@@ -696,21 +1218,34 @@ function dolphinDrop() {
         d.detailThumbs.appendChild(frag);
       }
 
-      this.syncModalPhoto();
+      this.syncModalPhoto(false);
       this.syncDetailAppendUi();
       d.detailDeleteBtn.hidden = !this.token;
     },
 
-    syncModalPhoto() {
+    syncModalPhoto(animate = true) {
       if (!this.dom || !this.selectedItem) return;
       const d = this.dom;
       const imgs = this.selectedItem.images ?? [];
       const active = this.activeModalImage();
 
-      d.detailImg.src = active ? `/uploads/${active}` : "";
-      d.detailImg.alt = imgs.length
-          ? `${this.selectedItem.title} — photo ${this.modalIndex + 1} of ${imgs.length}`
-          : "";
+      if (d.detailTrack) {
+        if (!animate) {
+          d.detailTrack.classList.add("is-instant");
+        }
+        d.detailTrack.style.transform = `translate3d(-${this.modalIndex * 100}%, 0, 0)`;
+        if (!animate) {
+          void d.detailTrack.offsetWidth;
+          d.detailTrack.classList.remove("is-instant");
+        }
+        const slideImgs = d.detailTrack.querySelectorAll("img");
+        slideImgs.forEach((img, i) => {
+          if (Math.abs(i - this.modalIndex) <= 1) {
+            img.loading = "eager";
+          }
+        });
+      }
+
       d.detailCounter.textContent = `Photo ${this.modalIndex + 1} of ${imgs.length}`;
 
       d.detailFullLink.hidden = !active;
@@ -897,7 +1432,7 @@ function dolphinDrop() {
         this.password = "";
         if (this.dom?.loginPass) this.dom.loginPass.value = "";
         this.showLogin = false;
-        this.syncAuthUi();
+        this.syncAuthUi(true);
         this.syncOverlayVisibility();
       } catch (err) {
         this.setError("login", err?.message ?? "Login failed");
@@ -920,7 +1455,7 @@ function dolphinDrop() {
       const activeToken = this.token;
       this.token = "";
       sessionStorage.removeItem("dd_token");
-      this.syncAuthUi();
+      this.syncAuthUi(true);
       if (activeToken) {
         await apiJson("/api/logout", {
           method: "POST",

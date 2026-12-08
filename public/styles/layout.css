@@ -2,11 +2,12 @@ header {
     position: sticky;
     top: 0;
     z-index: 30;
-    background: linear-gradient(
+    background-color: var(--brand-green);
+    background-image: linear-gradient(
             135deg,
-            var(--brand-green-deep) 0%,
-            var(--brand-green) 55%,
-            var(--brand-green-bright) 100%
+            rgba(0, 0, 0, 0.24) 0%,
+            transparent 55%,
+            rgba(255, 255, 255, 0.08) 100%
     );
     color: #ffffff;
     border-bottom: 3px solid var(--brand-gold);
@@ -65,13 +66,22 @@ header {
 }
 
 .toolbar {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.6rem;
 }
 
+.toolbar-ghost {
+    position: absolute;
+    margin: 0;
+    pointer-events: none;
+    z-index: 1;
+}
+
 .theme-switcher {
+    position: relative;
     display: inline-flex;
     padding: 3px;
     border-radius: 10px;
@@ -80,7 +90,28 @@ header {
     gap: 2px;
 }
 
+.theme-slider {
+    position: absolute;
+    top: 3px;
+    left: 0;
+    bottom: 3px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+    pointer-events: none;
+    z-index: 0;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform, width;
+}
+
+.theme-slider.is-instant {
+    transition: none;
+}
+
 .theme-btn {
+    position: relative;
+    z-index: 1;
     padding: 0.34rem 0.6rem;
     font-size: 0.78rem;
     font-weight: 600;
@@ -90,7 +121,7 @@ header {
     color: rgba(255, 255, 255, 0.78);
     gap: 0.32rem;
     transition: background-color 0.15s ease,
-    color 0.15s ease;
+    color 0.2s ease;
 }
 
 .theme-btn svg {
@@ -104,9 +135,16 @@ header {
 }
 
 .theme-btn.is-active {
-    background: rgba(255, 255, 255, 0.94);
     color: #0d1812;
+}
+
+.theme-switcher:not(.has-slider) .theme-btn.is-active {
+    background: rgba(255, 255, 255, 0.94);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.theme-switcher.has-slider .theme-btn.is-active:hover {
+    background: transparent;
 }
 
 .admin-actions {

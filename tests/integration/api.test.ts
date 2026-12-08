@@ -261,6 +261,11 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
                 body: JSON.stringify({password: "bad"}),
             });
             expect(res.status).toBe(401);
+            if (i === 0) {
+                const errBody = (await res.json()) as { error: string };
+                expect(errBody.error).toContain("Incorrect password");
+                expect(errBody.error).toContain("Campus Safety");
+            }
         }
 
         const blocked = await fetch(`${baseUrl}/api/login`, {

@@ -33,8 +33,9 @@
             </div>
         </div>
 
-        <div class="toolbar">
-            <div aria-label="Theme mode" class="theme-switcher" role="group">
+        <div class="toolbar" id="toolbar">
+            <div aria-label="Theme mode" class="theme-switcher" id="theme-switcher" role="group">
+                <span aria-hidden="true" class="theme-slider" id="theme-slider"></span>
                 <button
                         aria-label="Light mode"
                         class="theme-btn"
@@ -220,20 +221,22 @@
         </div>
     </section>
 
-    <!-- Empty state -->
-    <section class="empty-state" hidden id="empty-state">
-        <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
-            <circle cx="11" cy="11" r="8"/>
-            <path d="m21 21-4.35-4.35"/>
-        </svg>
-        <h2>No matching listings</h2>
-        <p>Try a different keyword, clear the category filter, or check back later.</p>
-        <button class="btn-neutral" hidden id="empty-clear-btn" type="button">
-            Clear Filters
-        </button>
-    </section>
+    <!-- Empty state & Items grid -->
+    <div class="grid-stage" id="grid-stage">
+        <section class="empty-state" hidden id="empty-state">
+            <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                <circle cx="11" cy="11" r="8"/>
+                <path d="m21 21-4.35-4.35"/>
+            </svg>
+            <h2>No matching listings</h2>
+            <p>Try a different keyword, clear the category filter, or check back later.</p>
+            <button class="btn-neutral" hidden id="empty-clear-btn" type="button">
+                Clear Filters
+            </button>
+        </section>
 
-    <section class="grid" hidden id="items-grid"></section>
+        <section class="grid" hidden id="items-grid"></section>
+    </div>
 
     <div class="load-more-wrap" hidden id="load-more-wrap">
         <div aria-hidden="true" class="scroll-sentinel" id="scroll-sentinel"></div>
@@ -258,7 +261,7 @@
 
         <div class="modal-carousel" hidden id="detail-carousel">
             <div class="modal-stage" id="detail-stage">
-                <img alt="" class="detail-img" id="detail-img"/>
+                <div class="modal-track" id="detail-track"></div>
                 <button
                         aria-label="Previous photo"
                         class="stage-nav stage-prev"

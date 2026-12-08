@@ -19,14 +19,14 @@ describe("server config and HTTP helpers", () => {
         try {
             process.env.DOLPHIN_ENV = "test";
             expect(resolveAppEnv()).toBe("test");
-            process.env.DOLPHIN_ENV = "production";
-            expect(resolveAppEnv()).toBe("production");
+            process.env.DOLPHIN_ENV = "prod";
+            expect(resolveAppEnv()).toBe("prod");
             delete process.env.DOLPHIN_ENV;
-            expect(resolveAppEnv()).toBe("production");
+            expect(resolveAppEnv()).toBe("prod");
 
             expect(resolveDataDir()).toBe(TEST_DATA_DIR);
             delete process.env.DOLPHIN_DATA_DIR;
-            expect(resolveDataDir()).toEndWith(join("data", "production"));
+            expect(resolveDataDir()).toEndWith(join("data", "prod"));
         } finally {
             if (prevEnv === undefined) delete process.env.DOLPHIN_ENV;
             else process.env.DOLPHIN_ENV = prevEnv;

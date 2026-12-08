@@ -6,7 +6,7 @@ interface SeedCliOptions {
     picsumCount: number;
     reset: boolean;
     createVariants: boolean;
-    env: "test" | "production";
+    env: "test" | "prod";
 }
 
 function parseArgs(): SeedCliOptions {
@@ -15,7 +15,7 @@ function parseArgs(): SeedCliOptions {
     let picsumCount = 140;
     let reset = false;
     let createVariants = true;
-    let env: "test" | "production" = "test";
+    let env: "test" | "prod" = "test";
 
     for (const arg of args) {
         if (arg.startsWith("--items=")) {
@@ -26,8 +26,8 @@ function parseArgs(): SeedCliOptions {
             reset = true;
         } else if (arg === "--no-variants") {
             createVariants = false;
-        } else if (arg === "--env=production") {
-            env = "production";
+        } else if (arg === "--env=prod") {
+            env = "prod";
         } else if (arg === "--env=test") {
             env = "test";
         }

@@ -67,7 +67,7 @@ galleries.
 
 3. **Start the server**:
    ```sh
-   # Production database (data/production/)
+   # Production database (data/prod/)
    bun run dev      # watch mode for development
    bun run start    # standard run
 
@@ -87,7 +87,7 @@ All settings can be configured via `.env` or environment variables (see [`.env.e
 | Variable                    | Default                        | Description                                                                        |
 |-----------------------------|--------------------------------|------------------------------------------------------------------------------------|
 | `PORT`                      | `3000`                         | HTTP server port                                                                   |
-| `DOLPHIN_ENV`               | `production`                   | Storage environment (`production` or `test`)                                       |
+| `DOLPHIN_ENV`               | `prod`                         | Storage environment (`prod` or `test`)                                             |
 | `DOLPHIN_DATA_DIR`          | *(auto)*                       | Optional custom directory overriding `data/<env>/`                                 |
 | `TRUST_PROXY`               | `false`                        | Trust `CF-Connecting-IP` / `X-Forwarded-For` / `X-Real-IP` for login rate limiting |
 | `APP_NAME`                  | `Dolphin Drop`                 | Application title served via `/api/config`                                         |
@@ -160,12 +160,12 @@ bun run seed
 bun run seed -- --items=3000 --picsum=150 --reset
 ```
 
-Available flags: `--items=<n>`, `--picsum=<n>`, `--reset`, `--no-variants`, `--env=test|production`.
+Available flags: `--items=<n>`, `--picsum=<n>`, `--reset`, `--no-variants`, `--env=test|prod`.
 
 ### Running Tests & Typechecks
 
 Automated tests run against an isolated temporary directory (`DOLPHIN_DATA_DIR`) and ephemeral port (`PORT=0`), leaving
-`data/production/` and `data/test/` untouched:
+`data/prod/` and `data/test/` untouched:
 
 ```sh
 bun test           # Run unit and integration tests
@@ -204,7 +204,7 @@ dolphin-drop/
 ├── bunfig.toml
 ├── .env.example
 ├── data/                              # Ignored by git; isolated by environment
-│   ├── production/
+│   ├── prod/
 │   │   ├── lost_and_found.sqlite      # Production SQLite database
 │   │   └── uploads/                   # Compressed JPEGs + 640px thumbs/
 │   └── test/

@@ -1,6 +1,6 @@
 import {join, resolve} from "node:path";
 
-export type AppEnv = "production" | "test";
+export type AppEnv = "prod" | "test";
 
 export const DEFAULT_CATEGORIES = [
     "Electronics",
@@ -153,7 +153,7 @@ export function getPublicConfig(): PublicConfig {
 }
 
 export function resolveAppEnv(): AppEnv {
-    return process.env.DOLPHIN_ENV === "test" ? "test" : "production";
+    return process.env.DOLPHIN_ENV === "test" ? "test" : "prod";
 }
 
 export function resolveDataDir(): string {

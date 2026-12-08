@@ -52,6 +52,47 @@ async function routeGet(
     return new Response("Not found", {status: 404});
 }
 
+function routePost(
+    req: Request,
+    pathname: string,
+    server: Bun.Server<unknown>,
+): Promise<Response> | Response | null {
+    if (pathname === "/api/login") {
+        const clientIp = resolveClientIp(req, server.requestIP(req)?.address);
+        return handleLogin(req, clientIp);
+    }
+    if (pathname === "/api/logout") {
+        return handleLogout(req);
+    }
+    if (pathname === "/api/items") {
+        return handleCreateItem(req);
+    }
+    const addPhotosMatch = pathname.match(/^\/api\/items\/([^/]+)\/photos$/);
+    if (addPhotosMatch?.[1]) {
+        return handleAddItemPhotos(req, addPhotosMatch[1]);
+    }
+    return null;
+}
+
+function routeDelete(req: Request, pathname: string): Promise<Response> | null {
+    const deletePhotoMatch = pathname.match(
+        /^\/api\/items\/([^/]+)\/photos\/([^/]+)$/,
+    );
+    if (deletePhotoMatch?.[1] && deletePhotoMatch?.[2]) {
+        let decodedName = deletePhotoMatch[2];
+        try {
+            decodedName = decodeURIComponent(deletePhotoMatch[2]);
+        } catch {
+            // Keep raw segment; sanitizeImageName will reject malformed strings
+        }
+        return handleDeleteItemPhoto(req, deletePhotoMatch[1], decodedName);
+    }
+    if (pathname.startsWith("/api/items/")) {
+        return handleDeleteItem(req, pathname.slice("/api/items/".length));
+    }
+    return null;
+}
+
 async function routeRequest(
     req: Request,
     server: Bun.Server<unknown>,
@@ -62,44 +103,14 @@ async function routeRequest(
     if (req.method === "GET") {
         return routeGet(req, pathname, url);
     }
-
     if (req.method === "POST") {
-        if (pathname === "/api/login") {
-            const clientIp = resolveClientIp(req, server.requestIP(req)?.address);
-            return handleLogin(req, clientIp);
-        }
-        if (pathname === "/api/logout") {
-            return handleLogout(req);
-        }
-        if (pathname === "/api/items") {
-            return handleCreateItem(req);
-        }
-        const addPhotosMatch = pathname.match(/^\/api\/items\/([^/]+)\/photos$/);
-        if (addPhotosMatch?.[1]) {
-            return handleAddItemPhotos(req, addPhotosMatch[1]);
-        }
+        return (await routePost(req, pathname, server)) ?? new Response("Not found", {status: 404});
     }
-
     if (req.method === "PATCH" && pathname.startsWith("/api/items/")) {
         return handleUpdateItem(req, pathname.slice("/api/items/".length));
     }
-
     if (req.method === "DELETE") {
-        const deletePhotoMatch = pathname.match(
-            /^\/api\/items\/([^/]+)\/photos\/([^/]+)$/,
-        );
-        if (deletePhotoMatch?.[1] && deletePhotoMatch?.[2]) {
-            let decodedName = deletePhotoMatch[2];
-            try {
-                decodedName = decodeURIComponent(deletePhotoMatch[2]);
-            } catch {
-                // Keep raw segment; sanitizeImageName will reject malformed strings
-            }
-            return handleDeleteItemPhoto(req, deletePhotoMatch[1], decodedName);
-        }
-        if (pathname.startsWith("/api/items/")) {
-            return handleDeleteItem(req, pathname.slice("/api/items/".length));
-        }
+        return (await routeDelete(req, pathname)) ?? new Response("Not found", {status: 404});
     }
 
     return new Response("Not found", {status: 404});

@@ -128,7 +128,7 @@ export function queryItems(params: QueryItemsParams = {}): QueryItemsResult {
 
     const countRow = db
         .query(`SELECT COUNT(*) AS count ${fromClause} ${whereClause}`)
-        .get(...bindings) as { count: number };
+        .get(...bindings) as { count: number } | null;
     const total = countRow?.count ?? 0;
     const totalPages = Math.max(1, Math.ceil(total / limit));
     const page = Math.min(requestedPage, totalPages);
@@ -152,13 +152,15 @@ export function queryItems(params: QueryItemsParams = {}): QueryItemsResult {
     };
 }
 
-export function getStats(): {
+export interface ItemStats {
     totalItems: number;
     totalPhotos: number;
     claimedItems: number;
     unclaimedItems: number;
     categories: Record<string, number>;
-} {
+}
+
+export function getStats(): ItemStats {
     const agg = db
         .query(
             `SELECT COUNT(*)                                                         AS totalItems,
@@ -166,7 +168,7 @@ export function getStats(): {
                     COALESCE(SUM(CASE WHEN status = 'Claimed' THEN 1 ELSE 0 END), 0) AS claimedItems
              FROM items`,
         )
-        .get() as { totalItems: number; totalPhotos: number; claimedItems: number };
+        .get() as { totalItems: number; totalPhotos: number; claimedItems: number } | null;
 
     const catRows = db
         .query(`SELECT category, COUNT(*) AS count

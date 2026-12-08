@@ -1,10 +1,21 @@
 import {db, type ItemRecord, type ItemStatus} from "./connection";
 
+export interface ItemUpdateFields {
+    title: string;
+    category: string;
+    location: string;
+    description: string;
+    status: ItemStatus;
+    claimed_at: string | null;
+}
+
+// noinspection SqlResolve
 const insertStmt = db.prepare(
     `INSERT INTO items (id, title, category, location, description, status, claimed_at, images_json, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 );
 
+// noinspection SqlResolve
 const upsertStmt = db.prepare(
     `INSERT OR
      REPLACE
@@ -12,14 +23,15 @@ const upsertStmt = db.prepare(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 );
 
+// noinspection SqlResolve
 const updateItemStmt = db.prepare(
     `UPDATE items
-     SET title = ?,
-         category = ?,
-         location = ?,
+     SET title       = ?,
+         category    = ?,
+         location    = ?,
          description = ?,
-         status = ?,
-         claimed_at = ?
+         status      = ?,
+         claimed_at  = ?
      WHERE id = ?`,
 );
 
@@ -36,7 +48,7 @@ type ItemColumnTuple = readonly [
     string,
     string,
     ItemStatus,
-        string | null,
+    string | null,
     string,
     string,
 ];
@@ -59,17 +71,7 @@ export function insertItem(item: ItemRecord): void {
     insertStmt.run(...bindItemArgs(item));
 }
 
-export function updateItemById(
-    id: string,
-    fields: {
-        title: string;
-        category: string;
-        location: string;
-        description: string;
-        status: ItemStatus;
-        claimed_at: string | null;
-    },
-): void {
+export function updateItemById(id: string, fields: ItemUpdateFields): void {
     updateItemStmt.run(
         fields.title,
         fields.category,

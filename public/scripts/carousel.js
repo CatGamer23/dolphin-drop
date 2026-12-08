@@ -4,6 +4,11 @@ function prefersReducedMotion() {
   );
 }
 
+/** @param {number} t */
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
 function stepIndex(current, length, delta) {
   return length > 0 ? (current + delta + length) % length : 0;
 }
@@ -20,6 +25,113 @@ function applyEdgeResistance(dx, idx, length) {
     return dx * 0.32;
   }
   return dx;
+}
+
+/**
+ * @param {HTMLElement | null | undefined} track
+ * @param {{ x: number, y: number, dragging: boolean }} touchState
+ * @param {{ clientX: number, clientY?: number }} touch
+ * @param {number} idx
+ * @param {number} length
+ */
+function updateTrackSwipeDrag(track, touchState, touch, idx, length) {
+  const dx = touch.clientX - touchState.x;
+  const dy = (touch.clientY ?? 0) - touchState.y;
+  if (!touchState.dragging) {
+    if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return;
+    touchState.dragging = true;
+  }
+  if (!track) return;
+  const offset = applyEdgeResistance(dx, idx, length);
+  track.classList.add("is-dragging");
+  track.style.transform = `translate3d(calc(-${idx * 100}% + ${offset.toFixed(1)}px), 0, 0)`;
+}
+
+/**
+ * @param {HTMLElement | null | undefined} track
+ * @param {number} idx
+ */
+function resetTrackPosition(track, idx) {
+  if (!track) return;
+  track.classList.remove("is-dragging");
+  track.style.transform = `translate3d(-${idx * 100}%, 0, 0)`;
+}
+
+/**
+ * @param {HTMLElement | null | undefined} track
+ * @param {number} index
+ * @param {boolean} animate
+ */
+function applyCarouselTrackIndex(track, index, animate) {
+  if (!track) return;
+  if (!animate) {
+    track.classList.add("is-instant");
+  }
+  track.style.transform = `translate3d(-${index * 100}%, 0, 0)`;
+  if (!animate) {
+    void track.offsetWidth;
+    track.classList.remove("is-instant");
+  }
+  const slideImgs = track.querySelectorAll("img");
+  slideImgs.forEach((img, i) => {
+    if (Math.abs(i - index) <= 1) {
+      img.loading = "eager";
+    }
+  });
+}
+
+/**
+ * @param {Element | null | undefined} container
+ * @param {string} selector
+ */
+function clearGhostElements(container, selector) {
+  if (!container?.querySelectorAll) return;
+  for (const ghost of container.querySelectorAll(selector)) {
+    ghost.getAnimations?.().forEach((anim) => anim.cancel());
+    ghost.remove();
+  }
+}
+
+/**
+ * @param {Element | null | undefined} container
+ * @param {Element | null | undefined} el
+ * @param {DOMRect | null | undefined} rect
+ * @param {DOMRect | null | undefined} containerRect
+ * @param {{ className: string, toTransform: string, duration: number, easing: string }} options
+ */
+function spawnFadeGhost(container, el, rect, containerRect, options) {
+  if (!container || !el || !rect || !containerRect || rect.width <= 0) return;
+  const ghost = /** @type {HTMLButtonElement | undefined} */ (el.cloneNode?.(true));
+  if (!ghost) return;
+  ghost.removeAttribute?.("id");
+  ghost.setAttribute?.("aria-hidden", "true");
+  ghost.disabled = true;
+  const ghostClassList = /** @type {DOMTokenList | undefined} */ (ghost.classList);
+  ghostClassList?.add(options.className);
+  if (ghost.style) {
+    ghost.style.left = `${(rect.left - containerRect.left).toFixed(1)}px`;
+    ghost.style.top = `${(rect.top - containerRect.top).toFixed(1)}px`;
+    ghost.style.width = `${rect.width.toFixed(1)}px`;
+    ghost.style.height = `${rect.height.toFixed(1)}px`;
+  }
+  container.appendChild(ghost);
+  const anim = ghost.animate?.(
+      [
+        {opacity: 1, transform: "translate3d(0, 0, 0) scale(1)"},
+        {opacity: 0, transform: options.toTransform},
+      ],
+      {
+        duration: options.duration,
+        easing: options.easing,
+        fill: "forwards",
+      },
+  );
+  if (anim) {
+    anim.onfinish = () => ghost.remove();
+    anim.oncancel = () => ghost.remove();
+  } else {
+    ghost.remove();
+  }
 }
 
 function getCardTransform(sheet, cardRect, fallbackTransform) {
@@ -163,20 +275,14 @@ function carouselMixin() {
       const start = this.touchStarts[item.id];
       const touch = event.changedTouches?.[0];
       if (!start || !touch) return;
-
-      const dx = touch.clientX - start.x;
-      const dy = (touch.clientY ?? 0) - start.y;
-      if (!start.dragging) {
-        if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return;
-        start.dragging = true;
-      }
-
       const track = this.cardEls?.get?.(item.id)?.querySelector?.(".carousel-track");
-      if (!track) return;
-      const idx = this.cardIndex(item);
-      const offset = applyEdgeResistance(dx, idx, item.images.length);
-      track.classList.add("is-dragging");
-      track.style.transform = `translate3d(calc(-${idx * 100}% + ${offset.toFixed(1)}px), 0, 0)`;
+      updateTrackSwipeDrag(
+          track,
+          start,
+          touch,
+          this.cardIndex(item),
+          item.images.length,
+      );
     },
 
     onCardTouchEnd(item, event) {
@@ -198,18 +304,15 @@ function carouselMixin() {
       );
       if (dir !== 0) {
         this.stepCardImage(item, dir);
-      } else if (track) {
-        track.style.transform = `translate3d(-${this.cardIndex(item) * 100}%, 0, 0)`;
+      } else {
+        resetTrackPosition(track, this.cardIndex(item));
       }
     },
 
     onCardTouchCancel(item) {
       delete this.touchStarts[item.id];
       const track = this.cardEls?.get?.(item.id)?.querySelector?.(".carousel-track");
-      if (track) {
-        track.classList.remove("is-dragging");
-        track.style.transform = `translate3d(-${this.cardIndex(item) * 100}%, 0, 0)`;
-      }
+      resetTrackPosition(track, this.cardIndex(item));
     },
 
     activeModalImage() {
@@ -267,19 +370,13 @@ function carouselMixin() {
       if (!imgs || imgs.length <= 1 || !this.modalTouch) return;
       const touch = event.changedTouches?.[0];
       if (!touch) return;
-
-      const dx = touch.clientX - this.modalTouch.x;
-      const dy = (touch.clientY ?? 0) - this.modalTouch.y;
-      if (!this.modalTouch.dragging) {
-        if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return;
-        this.modalTouch.dragging = true;
-      }
-
-      const track = this.dom?.detailTrack;
-      if (!track) return;
-      const offset = applyEdgeResistance(dx, this.modalIndex, imgs.length);
-      track.classList.add("is-dragging");
-      track.style.transform = `translate3d(calc(-${this.modalIndex * 100}% + ${offset.toFixed(1)}px), 0, 0)`;
+      updateTrackSwipeDrag(
+          this.dom?.detailTrack,
+          this.modalTouch,
+          touch,
+          this.modalIndex,
+          imgs.length,
+      );
     },
 
     onModalTouchEnd(event) {
@@ -295,18 +392,14 @@ function carouselMixin() {
       );
       if (dir !== 0) {
         this.stepModalImage(dir);
-      } else if (track) {
-        track.style.transform = `translate3d(-${this.modalIndex * 100}%, 0, 0)`;
+      } else {
+        resetTrackPosition(track, this.modalIndex);
       }
     },
 
     onModalTouchCancel() {
       this.modalTouch = null;
-      const track = this.dom?.detailTrack;
-      if (track) {
-        track.classList.remove("is-dragging");
-        track.style.transform = `translate3d(-${this.modalIndex * 100}%, 0, 0)`;
-      }
+      resetTrackPosition(this.dom?.detailTrack, this.modalIndex);
     },
   };
 }

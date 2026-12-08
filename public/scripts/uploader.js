@@ -239,11 +239,11 @@ function uploaderMixin() {
 
         const data = await apiJson(
             `/api/items/${this.selectedItem.id}/photos`,
-            {
+            /** @type {RequestInit} */ ({
               method: "POST",
               headers: authHeaders(this.token),
               body: formData,
-            },
+            }),
         );
 
         this.applyUpdatedItem(data);
@@ -330,6 +330,94 @@ function uploaderMixin() {
         this.isDeletingItem = false;
         this.syncDetailAdminUi?.();
       }
+    },
+
+    setDragging(active) {
+      this.isDragging = active;
+      this.dom?.dropzone?.classList.toggle("is-dragover", active);
+    },
+
+    syncUploaderUi() {
+      if (!this.dom) return;
+      const d = this.dom;
+      const count = this.photoPreviews.length;
+      d.clearPhotosBtn.hidden = count === 0;
+      d.dropzoneSub.textContent = `${count} / ${this.maxPhotos} selected · JPEG, PNG, or WebP`;
+      d.previewGrid.hidden = count === 0;
+
+      d.previewGrid.replaceChildren();
+      if (count === 0) return;
+
+      const frag = document.createDocumentFragment();
+      this.photoPreviews.forEach((photo, idx) => {
+        const leftBtn = createEl("button", {
+          "aria-label": "Move photo left",
+          className: "preview-act-btn",
+          disabled: idx === 0,
+          type: "button",
+          text: "\u2039",
+        });
+        leftBtn.addEventListener("click", (evt) => {
+          evt.stopPropagation();
+          this.moveQueuedPhoto(idx, -1);
+        });
+
+        const rightBtn = createEl("button", {
+          "aria-label": "Move photo right",
+          className: "preview-act-btn",
+          disabled: idx === count - 1,
+          type: "button",
+          text: "\u203a",
+        });
+        rightBtn.addEventListener("click", (evt) => {
+          evt.stopPropagation();
+          this.moveQueuedPhoto(idx, 1);
+        });
+
+        const removeBtn = createEl("button", {
+          "aria-label": "Remove photo",
+          className: "preview-act-btn is-remove",
+          type: "button",
+          text: "\u00d7",
+        });
+        removeBtn.addEventListener("click", (evt) => {
+          evt.stopPropagation();
+          this.removeQueuedPhoto(idx);
+        });
+
+        const card = createEl(
+            "div",
+            {className: "preview-card"},
+            createEl("img", {alt: photo.name, src: photo.url}),
+            createEl("span", {
+              className: "preview-badge",
+              text: idx === 0 ? "Cover" : `#${idx + 1}`,
+            }),
+            createEl("div", {className: "preview-actions"}, leftBtn, rightBtn, removeBtn),
+            createEl("div", {
+              className: "preview-meta",
+              text: formatBytes(photo.size),
+            }),
+        );
+        frag.appendChild(card);
+      });
+      d.previewGrid.appendChild(frag);
+    },
+
+    syncCreateSubmitUi() {
+      if (!this.dom) return;
+      const d = this.dom;
+      d.uploadProgressWrap.hidden = !this.isSubmitting;
+      d.uploadProgressBar.value = this.uploadProgress;
+      d.uploadProgressLabel.textContent =
+          this.uploadProgress < 100
+              ? `Uploading (${this.uploadProgress}%)...`
+              : "Processing & compressing images...";
+      d.createCancelBtn.disabled = this.isSubmitting;
+      d.createSubmitBtn.disabled = this.isSubmitting;
+      d.createSubmitBtn.textContent = this.isSubmitting
+          ? "Posting..."
+          : "Post Listing";
     },
   };
 }

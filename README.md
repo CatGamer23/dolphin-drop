@@ -225,7 +225,9 @@ dolphin-drop/
 │       ├── api.js                     # Fetch/upload helpers, constants, formatters, DOM utils
 │       ├── carousel.js                # Card & modal carousels, touch swipe, transitions
 │       ├── uploader.js                # Multi-photo queue, upload & listing mutations
-│       ├── app.js                     # Pre-paint theme bootstrap, DOM state, auth, filters
+│       ├── grid.js                    # Listing grid, cards, FLIP reconciliation, search
+│       ├── detail.js                  # Detail inspection modal, edit mode, deep links
+│       ├── app.js                     # Pre-paint theme bootstrap, DOM state, auth, dialogs
 │       └── gallery.js                 # Fullscreen photo gallery viewer controller
 ├── src/
 │   ├── index.ts                       # Server entrypoint

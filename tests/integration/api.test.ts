@@ -45,6 +45,8 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
             "/scripts/api.js",
             "/scripts/carousel.js",
             "/scripts/uploader.js",
+            "/scripts/grid.js",
+            "/scripts/detail.js",
             "/scripts/app.js",
             "/scripts/gallery.js",
         ]) {

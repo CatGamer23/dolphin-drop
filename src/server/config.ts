@@ -128,7 +128,18 @@ export function getClaimDeleteDelayMs(): number {
     return Math.round(getClaimDeleteDelayHours() * 3600 * 1000);
 }
 
-export function getPublicConfig() {
+export interface PublicConfig {
+    appName: string;
+    appSubtitle: string;
+    campusName: string;
+    categories: string[];
+    maxFilesPerItem: number;
+    maxUploadMb: number;
+    pageSize: number;
+    claimDeleteDelayHours: number;
+}
+
+export function getPublicConfig(): PublicConfig {
     return {
         appName: APP_NAME,
         appSubtitle: APP_SUBTITLE,

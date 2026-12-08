@@ -21,6 +21,8 @@ const clientScripts = [
     readFileSync(join(PUBLIC_DIR, "scripts", "api.js"), "utf8"),
     readFileSync(join(PUBLIC_DIR, "scripts", "carousel.js"), "utf8"),
     readFileSync(join(PUBLIC_DIR, "scripts", "uploader.js"), "utf8"),
+    readFileSync(join(PUBLIC_DIR, "scripts", "grid.js"), "utf8"),
+    readFileSync(join(PUBLIC_DIR, "scripts", "detail.js"), "utf8"),
     appJs,
 ].join("\n");
 
@@ -1814,6 +1816,7 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             vm.openItemEdit();
             expect(vm.isEditingItem).toBe(true);
             expect(vm.dom.detailEditSaveBtn.hidden).toBe(false);
+            expect(editBtnAnims.length).toBe(0);
             expect(saveBtnAnims.length).toBe(1);
             expect(claimBtnAnims.length).toBe(1);
             expect((claimBtnAnims[0] as Array<{ transform: string }>)[0]?.transform).toContain("-130.0px");

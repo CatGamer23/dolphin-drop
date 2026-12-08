@@ -73,10 +73,10 @@ async function main(): Promise<void> {
 
     const totalRow = db.query("SELECT COUNT(*) AS count FROM items").get() as {
         count: number;
-    };
+    } | null;
     const totalSec = ((performance.now() - startedAt) / 1000).toFixed(2);
     console.log(
-        `Inserted ${records.length} items in ${dbMs} ms. Total items in SQLite: ${totalRow.count}. Completed in ${totalSec}s.`,
+        `Inserted ${records.length} items in ${dbMs} ms. Total items in SQLite: ${totalRow?.count ?? 0}. Completed in ${totalSec}s.`,
     );
 }
 

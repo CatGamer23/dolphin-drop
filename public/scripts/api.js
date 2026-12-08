@@ -1,3 +1,56 @@
+/**
+ * @typedef {"Unclaimed" | "Claimed"} ItemStatus
+ *
+ * @typedef {Object} ItemRecord
+ * @property {string} id
+ * @property {string} title
+ * @property {string} category
+ * @property {string} location
+ * @property {string} description
+ * @property {ItemStatus} status
+ * @property {string | null} claimed_at
+ * @property {string[]} images
+ * @property {string} created_at
+ *
+ * @typedef {Object} PublicConfig
+ * @property {string} [appName]
+ * @property {string} [appSubtitle]
+ * @property {string} [campusName]
+ * @property {string[]} [categories]
+ * @property {number} [maxFilesPerItem]
+ * @property {number} [maxUploadMb]
+ * @property {number} [pageSize]
+ * @property {number} [claimDeleteDelayHours]
+ *
+ * @typedef {Object} StatsResponse
+ * @property {number} totalItems
+ * @property {number} totalPhotos
+ * @property {Record<string, number>} categories
+ *
+ * @typedef {Object} ItemsQueryResponse
+ * @property {ItemRecord[]} items
+ * @property {number} total
+ * @property {number} page
+ * @property {number} limit
+ * @property {number} totalPages
+ * @property {boolean} hasMore
+ * @property {number} queryMs
+ *
+ * @typedef {Object} PhotoPreview
+ * @property {string} uid
+ * @property {File} file
+ * @property {string} url
+ * @property {string} name
+ * @property {number} size
+ *
+ * @typedef {Object} TouchDragState
+ * @property {number} x
+ * @property {number} y
+ * @property {boolean} dragging
+ *
+ * @typedef {Error & { status?: number, data?: unknown }} ApiError
+ */
+
 const MAX_PHOTOS_PER_ITEM = 10;
 const MAX_UPLOAD_MB = 50;
 const PAGE_SIZE = 36;
@@ -12,13 +65,25 @@ const CATEGORIES = [
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+/**
+ * @param {string} message
+ * @param {number} status
+ * @param {unknown} data
+ * @returns {ApiError}
+ */
 function createApiError(message, status, data) {
-  const err = new Error(message);
+  const err = /** @type {ApiError} */ (new Error(message));
   err.status = status;
   err.data = data;
   return err;
 }
 
+/**
+ * @template [T=any]
+ * @param {string} url
+ * @param {RequestInit} [options]
+ * @returns {Promise<T>}
+ */
 async function apiJson(url, options = {}) {
   const res = await fetch(url, options);
   if (res.status === 204) return null;
@@ -111,6 +176,12 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/**
+ * @param {string} tag
+ * @param {Record<string, unknown>} [attrs]
+ * @param {...(Node | string | null | undefined)} children
+ * @returns {HTMLElement}
+ */
 function createEl(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, val] of Object.entries(attrs)) {
@@ -120,7 +191,8 @@ function createEl(tag, attrs = {}, ...children) {
     } else if (key === "text") {
       node.textContent = String(val);
     } else if (key === "disabled") {
-      node.disabled = Boolean(val);
+      const control = /** @type {HTMLButtonElement} */ (node);
+      control.disabled = Boolean(val);
     } else if (key === "hidden") {
       node.hidden = Boolean(val);
     } else {

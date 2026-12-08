@@ -1,3 +1,4 @@
+import type {Database} from "bun:sqlite";
 import {readdirSync} from "node:fs";
 import {unlink} from "node:fs/promises";
 import {join} from "node:path";
@@ -38,7 +39,7 @@ async function fetchBuffer(
 }
 
 export async function cleanExistingSeedData(
-    db: typeof import("../../src/server/db/connection").db,
+    db: Database,
     uploadDir: string,
     thumbDir: string,
 ): Promise<void> {
@@ -109,7 +110,9 @@ export async function buildPhotoPool(options: {
     let fetchedCount = 0;
 
     const productsWithPhotos = products.filter((p) => (p.images?.length ?? 0) > 0);
-    console.log(`Downloading ${products.length} product photo groups...`);
+    console.log(
+        `Downloading ${productsWithPhotos.length} product photo groups...`,
+    );
     await runPool(productsWithPhotos, 12, async (prod) => {
         const mappedCat = mapDummyCategory(prod.category);
         const urls = prod.images.slice(0, 6);

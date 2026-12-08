@@ -45,10 +45,11 @@ function galleryViewer() {
       const rawPhoto = Number(params.get("photo") ?? 0);
 
       try {
-        const [cfg, item] = await Promise.all([
+        const [cfg, rawItem] = await Promise.all([
           apiJson("/api/config").catch(() => null),
           itemId ? apiJson(`/api/items/${encodeURIComponent(itemId)}`) : null,
         ]);
+        const item = /** @type {ItemRecord | null} */ (rawItem);
         if (cfg?.appName) {
           this.baseTitle = cfg.appName;
         }
@@ -95,15 +96,13 @@ function galleryViewer() {
             if (!imgs || imgs.length <= 1 || !this.touch) return;
             const touch = evt.changedTouches?.[0];
             if (!touch) return;
-            const dx = touch.clientX - this.touch.x;
-            const dy = (touch.clientY ?? 0) - this.touch.y;
-            if (!this.touch.dragging) {
-              if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return;
-              this.touch.dragging = true;
-            }
-            const offset = applyEdgeResistance(dx, this.index, imgs.length);
-            d.track.classList.add("is-dragging");
-            d.track.style.transform = `translate3d(calc(-${this.index * 100}% + ${offset.toFixed(1)}px), 0, 0)`;
+            updateTrackSwipeDrag(
+                d.track,
+                this.touch,
+                touch,
+                this.index,
+                imgs.length,
+            );
           },
           {passive: true},
       );
@@ -121,7 +120,7 @@ function galleryViewer() {
             if (dir !== 0) {
               this.step(dir);
             } else {
-              d.track.style.transform = `translate3d(-${this.index * 100}%, 0, 0)`;
+              resetTrackPosition(d.track, this.index);
             }
           },
           {passive: true},
@@ -130,8 +129,7 @@ function galleryViewer() {
           "touchcancel",
           () => {
             this.touch = null;
-            d.track.classList.remove("is-dragging");
-            d.track.style.transform = `translate3d(-${this.index * 100}%, 0, 0)`;
+            resetTrackPosition(d.track, this.index);
           },
           {passive: true},
       );
@@ -256,18 +254,7 @@ function galleryViewer() {
 
     syncActive(animate) {
       const d = this.dom;
-      const imgs = this.item.images;
-
-      if (!animate) d.track.classList.add("is-instant");
-      d.track.style.transform = `translate3d(-${this.index * 100}%, 0, 0)`;
-      if (!animate) {
-        void d.track.offsetWidth;
-        d.track.classList.remove("is-instant");
-      }
-
-      d.track.querySelectorAll("img").forEach((img, i) => {
-        if (Math.abs(i - this.index) <= 1) img.loading = "eager";
-      });
+      applyCarouselTrackIndex(d.track, this.index, animate);
 
       const dotBtns = d.dots.querySelectorAll(".dot");
       dotBtns.forEach((btn, i) => {

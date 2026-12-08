@@ -9,7 +9,13 @@ import {
     UPLOAD_CONCURRENCY,
 } from "../config";
 import type {ItemRecord, ItemStatus, SortOrder} from "../db/connection";
-import {deleteItemById, insertItem, updateItemById, updateItemImages,} from "../db/mutations";
+import {
+    deleteItemById,
+    insertItem,
+    type ItemUpdateFields,
+    updateItemById,
+    updateItemImages,
+} from "../db/mutations";
 import {getItemById, getStats, isImageReferenced, queryItems} from "../db/queries";
 import {jsonError} from "../http";
 import {deleteStoredImage, sanitizeImageName, saveCompressedImage,} from "../images";
@@ -85,6 +91,69 @@ function formatRemainingWait(ms: number): string {
     return `${minutes}m`;
 }
 
+function getFormText(form: FormData, key: string, fallback = ""): string {
+    const value = form.get(key);
+    return typeof value === "string" ? value.trim() : fallback;
+}
+
+function parseItemUpdatePayload(
+    body: Record<string, unknown>,
+    existing: ItemRecord,
+): ItemUpdateFields | Response {
+    const title =
+        body.title !== undefined ? String(body.title).trim() : existing.title;
+    const location =
+        body.location !== undefined
+            ? String(body.location).trim()
+            : existing.location;
+    const description =
+        body.description !== undefined
+            ? String(body.description).trim()
+            : existing.description;
+
+    const validationErr = validateItemTextFields({
+        title,
+        location,
+        description,
+    });
+    if (validationErr) return validationErr;
+
+    let category = existing.category;
+    if (body.category !== undefined) {
+        const nextCat = String(body.category).trim();
+        if (!ALLOWED_CATEGORIES.has(nextCat)) {
+            return jsonError("Invalid category", 400);
+        }
+        category = nextCat;
+    }
+
+    let status: ItemStatus = existing.status;
+    let claimedAt: string | null = existing.claimed_at;
+    if (body.status !== undefined) {
+        if (body.status !== "Unclaimed" && body.status !== "Claimed") {
+            return jsonError("Status must be Unclaimed or Claimed", 400);
+        }
+        status = body.status;
+        if (status === "Claimed") {
+            claimedAt =
+                existing.status === "Claimed" && existing.claimed_at
+                    ? existing.claimed_at
+                    : new Date().toISOString();
+        } else {
+            claimedAt = null;
+        }
+    }
+
+    return {
+        title,
+        category,
+        location,
+        description,
+        status,
+        claimed_at: claimedAt,
+    };
+}
+
 export function handleGetConfig(): Response {
     return Response.json(getPublicConfig());
 }
@@ -100,7 +169,9 @@ export function handleGetItems(url: URL): Response {
     const rawStatus = url.searchParams.get("status") ?? "";
     const status: ItemStatus | "" =
         rawStatus === "Unclaimed" || rawStatus === "Claimed" ? rawStatus : "";
-    const sort = (url.searchParams.get("sort") ?? "newest") as SortOrder;
+    const rawSort = url.searchParams.get("sort") ?? "";
+    const sort: SortOrder =
+        rawSort === "oldest" || rawSort === "most_photos" ? rawSort : "newest";
     const page = Number(url.searchParams.get("page") ?? 1);
     const limit = Number(url.searchParams.get("limit") ?? PAGE_SIZE);
     return Response.json(queryItems({q, category, status, sort, page, limit}));
@@ -119,13 +190,13 @@ export async function handleCreateItem(req: Request): Promise<Response> {
 
     try {
         const form = await req.formData();
-        const title = String(form.get("title") ?? "").trim();
-        const rawCategory = String(form.get("category") ?? "Other").trim();
+        const title = getFormText(form, "title");
+        const rawCategory = getFormText(form, "category", "Other");
         const category = ALLOWED_CATEGORIES.has(rawCategory)
             ? rawCategory
             : "Other";
-        const location = String(form.get("location") ?? "").trim();
-        const description = String(form.get("description") ?? "").trim();
+        const location = getFormText(form, "location");
+        const description = getFormText(form, "description");
 
         const validationErr = validateItemTextFields({
             title,
@@ -179,70 +250,11 @@ export async function handleUpdateItem(
         return jsonError("Invalid JSON body", 400);
     }
 
-    const title =
-        body.title !== undefined
-            ? String(body.title).trim()
-            : existing.title;
-    const location =
-        body.location !== undefined
-            ? String(body.location).trim()
-            : existing.location;
-    const description =
-        body.description !== undefined
-            ? String(body.description).trim()
-            : existing.description;
+    const parsed = parseItemUpdatePayload(body, existing);
+    if (parsed instanceof Response) return parsed;
 
-    const validationErr = validateItemTextFields({
-        title,
-        location,
-        description,
-    });
-    if (validationErr) return validationErr;
-
-    let category = existing.category;
-    if (body.category !== undefined) {
-        const nextCat = String(body.category).trim();
-        if (!ALLOWED_CATEGORIES.has(nextCat)) {
-            return jsonError("Invalid category", 400);
-        }
-        category = nextCat;
-    }
-
-    let status: ItemStatus = existing.status;
-    let claimedAt: string | null = existing.claimed_at;
-    if (body.status !== undefined) {
-        if (body.status !== "Unclaimed" && body.status !== "Claimed") {
-            return jsonError("Status must be Unclaimed or Claimed", 400);
-        }
-        status = body.status;
-        if (status === "Claimed") {
-            claimedAt =
-                existing.status === "Claimed" && existing.claimed_at
-                    ? existing.claimed_at
-                    : new Date().toISOString();
-        } else {
-            claimedAt = null;
-        }
-    }
-
-    updateItemById(existing.id, {
-        title,
-        category,
-        location,
-        description,
-        status,
-        claimed_at: claimedAt,
-    });
-
-    return Response.json({
-        ...existing,
-        title,
-        category,
-        location,
-        description,
-        status,
-        claimed_at: claimedAt,
-    });
+    updateItemById(existing.id, parsed);
+    return Response.json({...existing, ...parsed});
 }
 
 export async function handleAddItemPhotos(

@@ -4,7 +4,7 @@ A fast, self-hosted **Campus Safety Lost & Found** web application built with [B
 FTS5 trigram search), [`sharp`](https://sharp.pixelplumbing.com/), and zero-dependency vanilla HTML, CSS, and
 JavaScript.
 
-Originally built for Le Moyne College Campus Safety, Dolphin Drop lets students and staff browse and search found items
+Originally built for Le Moyne College's Campus Safety, Dolphin Drop lets students and staff browse lost & found items
 without an account, while giving Campus Safety staff a password-protected workflow to post listings, upload multi-photo
 galleries, and track claimed items.
 

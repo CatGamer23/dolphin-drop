@@ -1,4 +1,4 @@
-/** Maximum pixel dimension along either axis for client-side upload pre-scaling. */
+/** Default maximum pixel dimension along either axis for client-side upload pre-scaling. */
 const CLIENT_MAX_IMAGE_DIM = 2400;
 /** Minimum file byte size before client-side pre-scaling is attempted (`1.5` MB). */
 const CLIENT_COMPRESS_MIN_BYTES = 1.5 * 1024 * 1024;
@@ -7,9 +7,12 @@ const CLIENT_COMPRESS_MIN_BYTES = 1.5 * 1024 * 1024;
  * Downscales large image files client-side before upload when browser canvas APIs are available.
  *
  * @param {File} file - Selected upload file.
+ * @param {number} [maxDim=CLIENT_MAX_IMAGE_DIM] - Maximum pixel dimension along either axis.
  * @returns {Promise<File>} Resized JPEG `File` if smaller than the original, otherwise the original `file`.
  */
-async function prepareUploadFile(file) {
+async function prepareUploadFile(file, maxDim = CLIENT_MAX_IMAGE_DIM) {
+    const limitDim =
+        typeof maxDim === "number" && maxDim > 0 ? maxDim : CLIENT_MAX_IMAGE_DIM;
     if (
         !file ||
         typeof file.size !== "number" ||
@@ -22,10 +25,10 @@ async function prepareUploadFile(file) {
     try {
         bitmap = await createImageBitmap(file, {imageOrientation: "from-image"});
         const longest = Math.max(bitmap.width, bitmap.height);
-        if (longest <= CLIENT_MAX_IMAGE_DIM) {
+        if (longest <= limitDim) {
             return file;
         }
-        const scale = CLIENT_MAX_IMAGE_DIM / longest;
+        const scale = limitDim / longest;
         const width = Math.max(1, Math.round(bitmap.width * scale));
         const height = Math.max(1, Math.round(bitmap.height * scale));
 
@@ -91,6 +94,8 @@ function uploaderMixin() {
     return {
         /** Maximum number of photos allowed per listing. */
         maxPhotos: MAX_PHOTOS_PER_ITEM,
+        /** Maximum pixel dimension along either axis for client-side upload pre-scaling. */
+        maxImageDim: MAX_IMAGE_DIM,
         /** @type {PhotoPreview[]} Queued photo previews awaiting upload. */
         photoPreviews: [],
         /** Whether a file drag is currently hovering over the upload dropzone. */
@@ -275,7 +280,9 @@ function uploaderMixin() {
                 }
 
                 const preparedFiles = await Promise.all(
-                    this.photoPreviews.map((preview) => prepareUploadFile(preview.file)),
+                    this.photoPreviews.map((preview) =>
+                        prepareUploadFile(preview.file, this.maxImageDim),
+                    ),
                 );
                 const formData = new FormData();
                 formData.append("title", this.draft.title);
@@ -399,7 +406,7 @@ function uploaderMixin() {
 
             try {
                 const preparedFiles = await Promise.all(
-                    files.map((file) => prepareUploadFile(file)),
+                    files.map((file) => prepareUploadFile(file, this.maxImageDim)),
                 );
                 const formData = new FormData();
                 for (const file of preparedFiles) {

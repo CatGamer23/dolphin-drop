@@ -6,6 +6,11 @@ import {join, resolve} from "node:path";
 export type AppEnv = "prod" | "test";
 
 /**
+ * Default relative URL path to the header institutional logo image.
+ */
+export const DEFAULT_BRAND_LOGO_URL = "/images/lemoyne-logo.svg";
+
+/**
  * Built-in listing categories used when `CATEGORIES` is unset or yields no valid entries.
  */
 export const DEFAULT_CATEGORIES = [
@@ -165,6 +170,16 @@ export const START_MAX_DIM = parsePositiveInt(
 );
 
 /**
+ * Starting MozJPEG quality factor for stored full-size images (from `IMAGE_QUALITY`, clamped to `45..100`).
+ */
+export const IMAGE_QUALITY = parsePositiveInt(
+    process.env.IMAGE_QUALITY,
+    82,
+    45,
+    100,
+);
+
+/**
  * Maximum pixel dimension along either axis for generated thumbnails (from `THUMB_MAX_DIM`).
  */
 export const THUMB_MAX_DIM = parsePositiveInt(
@@ -172,6 +187,16 @@ export const THUMB_MAX_DIM = parsePositiveInt(
     640,
     120,
     2000,
+);
+
+/**
+ * MozJPEG quality factor for generated thumbnails (from `THUMB_QUALITY`, clamped to `45..100`).
+ */
+export const THUMB_QUALITY = parsePositiveInt(
+    process.env.THUMB_QUALITY,
+    78,
+    45,
+    100,
 );
 
 /**
@@ -252,6 +277,65 @@ export function getClaimDeleteDelayMs(): number {
 }
 
 /**
+ * Validates and normalizes a relative same-origin logo path (e.g. `"/images/logo.svg"`).
+ *
+ * @param raw - Raw `BRAND_LOGO_URL` environment variable value.
+ * @returns Safe relative path starting with `"/"`, or {@link DEFAULT_BRAND_LOGO_URL}.
+ */
+export function parseBrandLogoUrl(raw: string | undefined): string {
+    const trimmed = (raw ?? "").trim();
+    if (/^\/(?!\/)(?!.*\.\.)[a-zA-Z0-9._/-]{1,255}$/.test(trimmed)) {
+        return trimmed;
+    }
+    return DEFAULT_BRAND_LOGO_URL;
+}
+
+/**
+ * Returns the configured header logo path (from `BRAND_LOGO_URL`, default `/images/lemoyne-logo.svg`).
+ *
+ * @returns Validated same-origin logo URL path.
+ */
+export function getBrandLogoUrl(): string {
+    return parseBrandLogoUrl(process.env.BRAND_LOGO_URL);
+}
+
+/**
+ * Normalizes a 3- or 6-digit hex color string to lowercase `#rrggbb`, or returns `""` when invalid.
+ *
+ * @param raw - Raw hex color string such as `"#006838"` or `"#063"`.
+ * @returns Normalized 7-character `#rrggbb` hex string, or `""` if unset/invalid.
+ */
+export function parseHexColor(raw: string | undefined): string {
+    const trimmed = (raw ?? "").trim();
+    if (!/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed)) {
+        return "";
+    }
+    if (trimmed.length === 4) {
+        const [, r, g, b] = trimmed;
+        return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+    }
+    return trimmed.toLowerCase();
+}
+
+/**
+ * Returns the configured primary brand hex color (`BRAND_PRIMARY_COLOR`), or `""` when using CSS defaults.
+ *
+ * @returns Normalized `#rrggbb` primary color or `""`.
+ */
+export function getBrandPrimaryColor(): string {
+    return parseHexColor(process.env.BRAND_PRIMARY_COLOR);
+}
+
+/**
+ * Returns the configured accent brand hex color (`BRAND_ACCENT_COLOR`), or `""` when using CSS defaults.
+ *
+ * @returns Normalized `#rrggbb` accent color or `""`.
+ */
+export function getBrandAccentColor(): string {
+    return parseHexColor(process.env.BRAND_ACCENT_COLOR);
+}
+
+/**
  * Public runtime configuration payload exposed by `GET /api/config`.
  */
 export interface PublicConfig {
@@ -261,12 +345,16 @@ export interface PublicConfig {
     appSubtitle: string;
     /** Institution name used for logo `alt` text. */
     campusName: string;
+    /** Relative URL path to the header logo image. */
+    brandLogoUrl: string;
     /** Ordered list of active listing categories. */
     categories: string[];
     /** Maximum number of photos permitted per listing. */
     maxFilesPerItem: number;
     /** Maximum raw upload size per photo in megabytes. */
     maxUploadMb: number;
+    /** Maximum pixel dimension along either axis for full-size uploads. */
+    maxImageDim: number;
     /** Default number of listings loaded per page. */
     pageSize: number;
     /** Hours required after marking an item claimed before deletion is allowed. */
@@ -283,9 +371,11 @@ export function getPublicConfig(): PublicConfig {
         appName: APP_NAME,
         appSubtitle: APP_SUBTITLE,
         campusName: CAMPUS_NAME,
+        brandLogoUrl: getBrandLogoUrl(),
         categories: [...CATEGORIES],
         maxFilesPerItem: MAX_FILES_PER_ITEM,
         maxUploadMb: MAX_UPLOAD_MB,
+        maxImageDim: START_MAX_DIM,
         pageSize: PAGE_SIZE,
         claimDeleteDelayHours: getClaimDeleteDelayHours(),
     };

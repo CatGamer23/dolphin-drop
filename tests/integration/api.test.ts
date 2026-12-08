@@ -247,7 +247,9 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
         // Public config, single-item lookup, and session validation
         const cfgRes = await fetch(`${baseUrl}/api/config`).then((r) => r.json());
         expect(cfgRes.categories).toContain("Electronics");
+        expect(cfgRes.brandLogoUrl).toBe("/images/lemoyne-logo.svg");
         expect(cfgRes.maxFilesPerItem).toBe(10);
+        expect(cfgRes.maxImageDim).toBe(2400);
         expect(cfgRes.claimDeleteDelayHours).toBe(24);
 
         const singleRes = await fetch(`${baseUrl}/api/items/${created.id}`);

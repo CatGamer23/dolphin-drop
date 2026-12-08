@@ -14,6 +14,8 @@ function dolphinDrop() {
         categories: CATEGORIES,
         /** Maximum raw upload size per photo in megabytes. */
         maxUploadMb: MAX_UPLOAD_MB,
+        /** Maximum pixel dimension along either axis for client-side upload pre-scaling. */
+        maxImageDim: MAX_IMAGE_DIM,
         /** Number of listings requested per page. */
         pageSize: PAGE_SIZE,
         /** Claim-to-delete delay window in hours. */
@@ -206,6 +208,9 @@ function dolphinDrop() {
                     this.dom.maxUploadMbLabel.textContent = String(this.maxUploadMb);
                 }
             }
+            if (typeof cfg.maxImageDim === "number" && cfg.maxImageDim > 0) {
+                this.maxImageDim = cfg.maxImageDim;
+            }
             const prevPageSize = this.pageSize;
             if (typeof cfg.pageSize === "number" && cfg.pageSize > 0) {
                 this.pageSize = cfg.pageSize;
@@ -228,8 +233,17 @@ function dolphinDrop() {
                 this.dom.brandSubtitleCompact.textContent =
                     dashIdx !== -1 ? appSubtitle.slice(dashIdx + 1).trim() : appSubtitle;
             }
-            if (this.dom?.brandLogo && cfg.campusName) {
-                this.dom.brandLogo.alt = cfg.campusName;
+            if (this.dom?.brandLogo) {
+                if (cfg.campusName) {
+                    this.dom.brandLogo.alt = cfg.campusName;
+                }
+                if (typeof cfg.brandLogoUrl === "string" && cfg.brandLogoUrl) {
+                    if (this.dom.brandLogo.setAttribute) {
+                        this.dom.brandLogo.setAttribute("src", cfg.brandLogoUrl);
+                    } else {
+                        this.dom.brandLogo.src = cfg.brandLogoUrl;
+                    }
+                }
             }
             this.syncDocumentTitle();
             this.syncUploaderUi?.();

@@ -4,11 +4,13 @@ import {cpus} from "node:os";
 import {resolve, sep} from "node:path";
 import sharp from "sharp";
 import {
+    IMAGE_QUALITY,
     MAX_UPLOAD_BYTES,
     START_MAX_DIM,
     TARGET_MAX_BYTES,
     THUMB_DIR,
     THUMB_MAX_DIM,
+    THUMB_QUALITY,
     UPLOAD_CONCURRENCY,
     UPLOAD_DIR,
 } from "./config";
@@ -246,10 +248,10 @@ export async function saveImageBuffer(
     };
 
     let maxDim = START_MAX_DIM;
-    let quality = 82;
+    let quality = IMAGE_QUALITY;
     const [initialOutput, thumbBuffer] = await Promise.all([
         encodeRawToJpeg(normalized.data, rawInfo, maxDim, quality),
-        encodeRawToJpeg(normalized.data, rawInfo, THUMB_MAX_DIM, 78),
+        encodeRawToJpeg(normalized.data, rawInfo, THUMB_MAX_DIM, THUMB_QUALITY),
     ]);
     let outputBuffer = initialOutput;
 
@@ -320,7 +322,11 @@ export async function ensureThumbnail(
             if (!(await Bun.file(paths.uploadPath).exists())) {
                 return null;
             }
-            const thumbBuffer = await renderJpeg(paths.uploadPath, THUMB_MAX_DIM, 78);
+            const thumbBuffer = await renderJpeg(
+                paths.uploadPath,
+                THUMB_MAX_DIM,
+                THUMB_QUALITY,
+            );
             await Bun.write(paths.thumbPath, thumbBuffer);
             return paths.thumbPath;
         } catch {

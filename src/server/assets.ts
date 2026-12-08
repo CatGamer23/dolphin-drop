@@ -1,6 +1,13 @@
 import {createHash} from "node:crypto";
 import {basename, join} from "node:path";
-import {PUBLIC_DIR, resolveAppEnv} from "./config";
+import {
+    DEFAULT_BRAND_LOGO_URL,
+    getBrandAccentColor,
+    getBrandLogoUrl,
+    getBrandPrimaryColor,
+    PUBLIC_DIR,
+    resolveAppEnv,
+} from "./config";
 
 /**
  * In-memory representation of a cached or bundled static asset with precomputed ETag and gzip bytes.
@@ -18,6 +25,8 @@ export interface CachedAsset {
     contentType: string;
     /** `Cache-Control` directive string for the asset. */
     cacheControl: string;
+    /** Runtime branding signature active when the asset was built. */
+    brandSignature?: string;
 }
 
 /**
@@ -99,6 +108,136 @@ function shortHash(bytes: Uint8Array): string {
 }
 
 /**
+ * Parses a normalized `#rrggbb` hex color string into RGB channel values.
+ *
+ * @param hex - 7-character `#rrggbb` color string.
+ * @returns `[r, g, b]` tuple in `0..255`.
+ */
+function hexToRgb(hex: string): [number, number, number] {
+    return [
+        Number.parseInt(hex.slice(1, 3), 16),
+        Number.parseInt(hex.slice(3, 5), 16),
+        Number.parseInt(hex.slice(5, 7), 16),
+    ];
+}
+
+/**
+ * Linearly blends a `#rrggbb` hex color toward a target `#rrggbb` color by `weight` (`0..1`).
+ *
+ * @param hex - Base `#rrggbb` color.
+ * @param targetHex - Target `#rrggbb` color (e.g. `#000000` or `#ffffff`).
+ * @param weight - Blend ratio in `[0, 1]`.
+ * @returns Blended `#rrggbb` color string.
+ */
+function mixHex(hex: string, targetHex: string, weight: number): string {
+    const [r1, g1, b1] = hexToRgb(hex);
+    const [r2, g2, b2] = hexToRgb(targetHex);
+    const channel = (a: number, b: number) =>
+        Math.round(a + (b - a) * weight)
+            .toString(16)
+            .padStart(2, "0");
+    return `#${channel(r1, r2)}${channel(g1, g2)}${channel(b1, b2)}`;
+}
+
+/**
+ * Generates CSS custom property overrides for light and dark themes from configured brand colors.
+ *
+ * @param primaryHex - Normalized primary `#rrggbb` color or `""`.
+ * @param accentHex - Normalized accent `#rrggbb` color or `""`.
+ * @returns CSS override block to append to `tokens.css`, or `""` when neither color is set.
+ */
+export function buildBrandThemeCss(primaryHex: string, accentHex: string): string {
+    if (!primaryHex && !accentHex) return "";
+
+    const lightVars: string[] = [];
+    const darkVars: string[] = [];
+
+    if (primaryHex) {
+        const [r, g, b] = hexToRgb(primaryHex);
+        const darkPrimary = mixHex(primaryHex, "#000000", 0.25);
+        const [dr, dg, db] = hexToRgb(darkPrimary);
+
+        lightVars.push(
+            `    --brand-green: ${primaryHex};`,
+            `    --brand-green-deep: ${mixHex(primaryHex, "#000000", 0.25)};`,
+            `    --brand-green-bright: ${mixHex(primaryHex, "#ffffff", 0.08)};`,
+            `    --bg-glow: radial-gradient(ellipse 80% 45% at 50% -10%, rgba(${r}, ${g}, ${b}, 0.08), transparent);`,
+        );
+        darkVars.push(
+            `    --brand-green: ${darkPrimary};`,
+            `    --brand-green-deep: ${mixHex(primaryHex, "#000000", 0.48)};`,
+            `    --brand-green-bright: ${mixHex(primaryHex, "#000000", 0.05)};`,
+            `    --bg-glow: radial-gradient(ellipse 85% 50% at 50% -12%, rgba(${dr}, ${dg}, ${db}, 0.16), transparent);`,
+        );
+    }
+
+    if (accentHex) {
+        const [r, g, b] = hexToRgb(accentHex);
+        const darkAccent = mixHex(accentHex, "#ffffff", 0.2);
+        const [dar, dag, dab] = hexToRgb(darkAccent);
+
+        lightVars.push(
+            `    --brand-gold: ${accentHex};`,
+            `    --brand-gold-hover: ${mixHex(accentHex, "#000000", 0.12)};`,
+            `    --brand-gold-soft: rgba(${r}, ${g}, ${b}, 0.14);`,
+            `    --link-color: ${mixHex(accentHex, "#000000", 0.24)};`,
+            `    --focus-ring: rgba(${r}, ${g}, ${b}, 0.45);`,
+        );
+        darkVars.push(
+            `    --brand-gold: ${darkAccent};`,
+            `    --brand-gold-hover: ${mixHex(accentHex, "#ffffff", 0.32)};`,
+            `    --brand-gold-soft: rgba(${dar}, ${dag}, ${dab}, 0.15);`,
+            `    --link-color: var(--brand-gold);`,
+            `    --focus-ring: rgba(${dar}, ${dag}, ${dab}, 0.45);`,
+        );
+    }
+
+    return [
+        ":root, :root[data-theme=\"light\"] {",
+        ...lightVars,
+        "}",
+        ":root[data-theme=\"dark\"] {",
+        ...darkVars,
+        "}",
+    ].join("\n");
+}
+
+/**
+ * Returns a cache-invalidation signature for the active brand logo and theme color configuration.
+ *
+ * @returns Null-delimited branding signature string.
+ */
+function getBrandSignature(): string {
+    return `${getBrandLogoUrl()}\0${getBrandPrimaryColor()}\0${getBrandAccentColor()}`;
+}
+
+/**
+ * Appends runtime brand theme CSS overrides onto `tokens.css` when brand colors are configured.
+ *
+ * @param css - Raw `tokens.css` contents.
+ * @returns Original or augmented CSS string.
+ */
+function applyBrandOverridesToTokensCss(css: string): string {
+    const brandCss = buildBrandThemeCss(
+        getBrandPrimaryColor(),
+        getBrandAccentColor(),
+    );
+    return brandCss ? `${css}\n${brandCss}` : css;
+}
+
+/**
+ * Replaces the default header logo path in `index.html` when `BRAND_LOGO_URL` is customized.
+ *
+ * @param html - Raw `index.html` contents.
+ * @returns Original or rewritten HTML string.
+ */
+function applyBrandOverridesToIndexHtml(html: string): string {
+    const logoUrl = getBrandLogoUrl();
+    if (logoUrl === DEFAULT_BRAND_LOGO_URL) return html;
+    return html.replace(`src="${DEFAULT_BRAND_LOGO_URL}"`, `src="${logoUrl}"`);
+}
+
+/**
  * Constructs a {@link CachedAsset} entry, precompressing eligible payloads larger than {@link GZIP_MIN_BYTES}.
  *
  * @param bytes - Uncompressed asset payload.
@@ -112,6 +251,7 @@ function buildCachedAsset(
     contentType: string,
     cacheControl: string,
     lastModified: number,
+    brandSignature?: string,
 ): CachedAsset {
     let gzipBytes: Uint8Array<ArrayBuffer> | null = null;
     if (bytes.byteLength >= GZIP_MIN_BYTES && isCompressibleType(contentType)) {
@@ -127,6 +267,7 @@ function buildCachedAsset(
         lastModified,
         contentType,
         cacheControl,
+        brandSignature,
     };
 }
 
@@ -219,7 +360,12 @@ function rewriteHtmlAssets(html: string, cssUrl: string, jsUrl: string): string 
  */
 async function readJoinedFiles(dir: string, files: string[]): Promise<string> {
     const parts = await Promise.all(
-        files.map((file) => Bun.file(join(PUBLIC_DIR, dir, file)).text()),
+        files.map(async (file) => {
+            const text = await Bun.file(join(PUBLIC_DIR, dir, file)).text();
+            return dir === "styles" && file === "tokens.css"
+                ? applyBrandOverridesToTokensCss(text)
+                : text;
+        }),
     );
     return parts.join("\n");
 }
@@ -303,8 +449,9 @@ async function buildProdBundles(): Promise<Map<string, CachedAsset>> {
         "application/javascript; charset=utf-8",
     );
 
+    const brandedIndexHtml = applyBrandOverridesToIndexHtml(indexHtmlRaw);
     const indexBytes = new Uint8Array(
-        new TextEncoder().encode(rewriteHtmlAssets(indexHtmlRaw, appCssUrl, appJsUrl)),
+        new TextEncoder().encode(rewriteHtmlAssets(brandedIndexHtml, appCssUrl, appJsUrl)),
     );
     const galleryHtmlBytes = new Uint8Array(
         new TextEncoder().encode(
@@ -379,14 +526,31 @@ export async function loadPublicAsset(
         return null;
     }
 
+    const brandSignature = getBrandSignature();
     const lastModified = file.lastModified;
-    if (cached && cached.lastModified === lastModified) {
+    if (
+        cached &&
+        cached.lastModified === lastModified &&
+        cached.brandSignature === brandSignature
+    ) {
         return cached;
     }
 
+    const name = basename(fullPath);
     let bytes = new Uint8Array(await file.arrayBuffer());
+    if (name === "tokens.css") {
+        const updatedCss = applyBrandOverridesToTokensCss(
+            new TextDecoder().decode(bytes),
+        );
+        bytes = new Uint8Array(new TextEncoder().encode(updatedCss));
+    } else if (name === "index.html") {
+        const updatedHtml = applyBrandOverridesToIndexHtml(
+            new TextDecoder().decode(bytes),
+        );
+        bytes = new Uint8Array(new TextEncoder().encode(updatedHtml));
+    }
+
     if (isProd) {
-        const name = basename(fullPath);
         if (name.endsWith(".js")) {
             bytes = await minifyVirtualJs(
                 name,
@@ -398,7 +562,13 @@ export async function loadPublicAsset(
         }
     }
 
-    const next = buildCachedAsset(bytes, contentType, cacheControl, lastModified);
+    const next = buildCachedAsset(
+        bytes,
+        contentType,
+        cacheControl,
+        lastModified,
+        brandSignature,
+    );
     assetCache.set(fullPath, next);
     return next;
 }

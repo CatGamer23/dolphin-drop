@@ -45,9 +45,17 @@ Returns the public configuration snapshot:
   "appName": "Dolphin Drop",
   "appSubtitle": "Campus Safety — Lost & Found",
   "campusName": "Le Moyne College",
-  "categories": ["Electronics", "Keys & Cards", "Bags & Bottles", "Clothing", "Other"],
+  "brandLogoUrl": "/images/lemoyne-logo.svg",
+  "categories": [
+    "Electronics",
+    "Keys & Cards",
+    "Bags & Bottles",
+    "Clothing",
+    "Other"
+  ],
   "maxFilesPerItem": 10,
   "maxUploadMb": 50,
+  "maxImageDim": 2400,
   "pageSize": 36,
   "claimDeleteDelayHours": 24
 }
@@ -69,7 +77,9 @@ Response:
 
 ```json
 {
-  "items": [ ... ],
+  "items": [
+    ...
+  ],
   "total": 42,
   "page": 1,
   "limit": 36,
@@ -110,7 +120,9 @@ Returns aggregate counts across all stored listings:
 Request body (JSON):
 
 ```json
-{ "password": "..." }
+{
+  "password": "..."
+}
 ```
 
 - `200 OK`: `{ "token": "<hex-token>" }`

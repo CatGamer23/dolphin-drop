@@ -26,9 +26,11 @@
  * @property {string} [appName] - Application display title.
  * @property {string} [appSubtitle] - Header subtitle text.
  * @property {string} [campusName] - Campus name for logo alt text.
+ * @property {string} [brandLogoUrl] - Relative URL path to the header logo image.
  * @property {string[]} [categories] - Configured category names.
  * @property {number} [maxFilesPerItem] - Maximum photos allowed per listing.
  * @property {number} [maxUploadMb] - Maximum upload size per photo in megabytes.
+ * @property {number} [maxImageDim] - Maximum pixel dimension along either axis for full-size uploads.
  * @property {number} [pageSize] - Default page size for listing queries.
  * @property {number} [claimDeleteDelayHours] - Wait time in hours after claiming before deletion.
  */
@@ -85,6 +87,8 @@
 const MAX_PHOTOS_PER_ITEM = 10;
 /** Default maximum raw upload size per photo in megabytes. */
 const MAX_UPLOAD_MB = 50;
+/** Default maximum pixel dimension along either axis for full-size uploads. */
+const MAX_IMAGE_DIM = 2400;
 /** Default number of listings fetched per page. */
 const PAGE_SIZE = 36;
 /** Default waiting period in hours after claiming before deletion. */

@@ -297,7 +297,7 @@ function createHarness(
         "fetch",
         "URL",
         "IntersectionObserver",
-        `${clientScripts}; return { dolphinDrop, formatDate, formatDurationShort, formatBytes, populateCategorySelect, stepIndex, detectSwipeDirection, applyEdgeResistance, uploadFormData, cardSignature };`,
+        `${clientScripts}; return { dolphinDrop, formatDate, formatDurationShort, formatBytes, populateCategorySelect, stepIndex, detectSwipeDirection, applyEdgeResistance, uploadFormData, cardSignature, prepareUploadFile };`,
     );
 
     const exported = factory(
@@ -1047,5 +1047,68 @@ describe("client edge cases, helpers, error paths, and gallery controls", () => 
         await v3.init();
         expect(els.get("gallery-error").hidden).toBe(false);
         expect(els.get("gallery-error-msg").textContent).toContain("could not be found");
+    });
+
+    test("applyPublicConfig syncs maxImageDim and brandLogoUrl and prepareUploadFile uses custom maxDim", async () => {
+        const {vm, exported} = createHarness(async () => new Response("{}"));
+        const brandLogo = makeStubEl("img");
+        vm.dom = {
+            brandLogo,
+            clearPhotosBtn: makeStubEl("button"),
+            dropzoneSub: makeStubEl("div"),
+            previewGrid: makeStubEl("div"),
+        };
+
+        vm.applyPublicConfig({
+            campusName: "Test University",
+            brandLogoUrl: "/images/test-crest.svg",
+            maxImageDim: 3600,
+        });
+        expect(vm.maxImageDim).toBe(3600);
+        expect(brandLogo.alt).toBe("Test University");
+        expect(brandLogo.getAttribute("src")).toBe("/images/test-crest.svg");
+
+        const drawnSizes: Array<{ width: number; height: number }> = [];
+        const prevCreateImageBitmap = (globalThis as Record<string, unknown>).createImageBitmap;
+        const prevOffscreenCanvas = (globalThis as Record<string, unknown>).OffscreenCanvas;
+        try {
+            (globalThis as Record<string, unknown>).createImageBitmap = async () => ({
+                width: 4000,
+                height: 2000,
+                close: () => {
+                },
+            });
+            (globalThis as Record<string, unknown>).OffscreenCanvas = class {
+                width: number;
+                height: number;
+
+                constructor(w: number, h: number) {
+                    this.width = w;
+                    this.height = h;
+                    drawnSizes.push({width: w, height: h});
+                }
+
+                getContext() {
+                    return {
+                        drawImage: () => {
+                        },
+                    };
+                }
+
+                async convertToBlob() {
+                    return new Blob([new Uint8Array(100)], {type: "image/jpeg"});
+                }
+            };
+
+            const bigMockFile = new File([new Uint8Array(2 * 1024 * 1024)], "big.png", {
+                type: "image/png",
+            });
+            const resized = await exported.prepareUploadFile(bigMockFile, 3200);
+            expect(drawnSizes).toEqual([{width: 3200, height: 1600}]);
+            expect(resized.name).toBe("big.jpg");
+        } finally {
+            (globalThis as Record<string, unknown>).createImageBitmap = prevCreateImageBitmap;
+            (globalThis as Record<string, unknown>).OffscreenCanvas = prevOffscreenCanvas;
+        }
     });
 });

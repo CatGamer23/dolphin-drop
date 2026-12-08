@@ -20,13 +20,16 @@ All runtime settings can be configured via `.env` or process environment variabl
 
 Served dynamically to the frontend via `GET /api/config`:
 
-| Variable       | Default                                                  | Bounds / Notes                                                                |
-|----------------|----------------------------------------------------------|-------------------------------------------------------------------------------|
-| `APP_NAME`     | `Dolphin Drop`                                           | Application title shown in the header and page `<title>`                      |
-| `APP_SUBTITLE` | `Campus Safety — Lost & Found`                           | Subtitle shown under `APP_NAME` (text after `—` is used on compact viewports) |
-| `CAMPUS_NAME`  | `Le Moyne College`                                       | Institution name used for logo `alt` text                                     |
-| `CATEGORIES`   | `Electronics,Keys & Cards,Bags & Bottles,Clothing,Other` | Comma-separated category names (max 48 chars each, deduplicated)              |
-| `PAGE_SIZE`    | `36`                                                     | Default listings fetched per page (`1`–`100`)                                 |
+| Variable              | Default                                                  | Bounds / Notes                                                                                   |
+|-----------------------|----------------------------------------------------------|--------------------------------------------------------------------------------------------------|
+| `APP_NAME`            | `Dolphin Drop`                                           | Application title shown in the header and page `<title>`                                         |
+| `APP_SUBTITLE`        | `Campus Safety — Lost & Found`                           | Subtitle shown under `APP_NAME` (text after `—` is used on compact viewports)                    |
+| `CAMPUS_NAME`         | `Le Moyne College`                                       | Institution name used for logo `alt` text                                                        |
+| `BRAND_LOGO_URL`      | `/images/lemoyne-logo.svg`                               | Relative same-origin path under `public/` for the header logo (e.g. `/images/custom-logo.svg`)   |
+| `BRAND_PRIMARY_COLOR` | *(CSS default)*                                          | Optional `#rgb` or `#rrggbb` hex override for the header/primary green theme tokens (light/dark) |
+| `BRAND_ACCENT_COLOR`  | *(CSS default)*                                          | Optional `#rgb` or `#rrggbb` hex override for the gold accent/button/focus tokens (light/dark)   |
+| `CATEGORIES`          | `Electronics,Keys & Cards,Bags & Bottles,Clothing,Other` | Comma-separated category names (max 48 chars each, deduplicated)                                 |
+| `PAGE_SIZE`           | `36`                                                     | Default listings fetched per page (`1`–`100`)                                                    |
 
 ### Authentication, Sessions & Claim Policy
 
@@ -41,14 +44,16 @@ Served dynamically to the frontend via `GET /api/config`:
 
 ### Image Uploads & Compression
 
-| Variable             | Default | Bounds / Notes                                                              |
-|----------------------|---------|-----------------------------------------------------------------------------|
-| `MAX_FILES_PER_ITEM` | `10`    | Maximum photos allowed per listing (`1`–`50`)                               |
-| `MAX_UPLOAD_MB`      | `50`    | Maximum raw upload size per photo in MB (`1`–`250`)                         |
-| `TARGET_MAX_MB`      | `12`    | Target compressed JPEG size ceiling per stored image in MB (`0.5`–`100`)    |
-| `MAX_IMAGE_DIM`      | `2400`  | Maximum width/height in pixels for stored full-size JPEGs (`320`–`8000`)    |
-| `THUMB_MAX_DIM`      | `640`   | Maximum width/height in pixels for generated card thumbnails (`120`–`2000`) |
-| `UPLOAD_CONCURRENCY` | `3`     | Concurrent image compression workers per upload batch (`1`–`16`)            |
+| Variable             | Default | Bounds / Notes                                                                              |
+|----------------------|---------|---------------------------------------------------------------------------------------------|
+| `MAX_FILES_PER_ITEM` | `10`    | Maximum photos allowed per listing (`1`–`50`)                                               |
+| `MAX_UPLOAD_MB`      | `50`    | Maximum raw upload size per photo in MB (`1`–`250`)                                         |
+| `TARGET_MAX_MB`      | `12`    | Target compressed JPEG size ceiling per stored image in MB (`0.5`–`100`)                    |
+| `MAX_IMAGE_DIM`      | `2400`  | Maximum width/height in pixels for client pre-scale & stored full-size JPEGs (`320`–`8000`) |
+| `IMAGE_QUALITY`      | `82`    | Starting MozJPEG quality factor for stored full-size JPEGs (`45`–`100`)                     |
+| `THUMB_MAX_DIM`      | `640`   | Maximum width/height in pixels for generated card thumbnails (`120`–`2000`)                 |
+| `THUMB_QUALITY`      | `78`    | MozJPEG quality factor for generated card thumbnails (`45`–`100`)                           |
+| `UPLOAD_CONCURRENCY` | `3`     | Concurrent image compression workers per upload batch (`1`–`16`)                            |
 
 ---
 
@@ -120,10 +125,11 @@ To deploy Dolphin Drop for another college, university, or organization:
    update any fallback header/title text in [`public/index.html`](../public/index.html) and [
    `public/gallery.html`](../public/gallery.html). *(Institutional logos and trademarks are not granted under the
    Apache-2.0 open-source license—see [`NOTICE`](../NOTICE).)*
-2. **Configure Text & Categories**:
-   Set `APP_NAME`, `APP_SUBTITLE`, `CAMPUS_NAME`, and `CATEGORIES` in `.env` (automatically served via `/api/config`).
-3. **Customize Theme Colors**:
-   Update the `--brand-green*`, `--brand-gold*`, and `--link-color` tokens for light and dark themes in [
+2. **Configure Text, Logo & Colors**:
+   Set `APP_NAME`, `APP_SUBTITLE`, `CAMPUS_NAME`, `BRAND_LOGO_URL`, `BRAND_PRIMARY_COLOR`, `BRAND_ACCENT_COLOR`, and
+   `CATEGORIES` in `.env` (automatically applied to UI/CSS and served via `/api/config`).
+3. **Fine-Tune Theme Tokens (Optional)**:
+   For full control beyond `BRAND_PRIMARY_COLOR` and `BRAND_ACCENT_COLOR`, edit the light and dark tokens directly in [
    `public/styles/tokens.css`](../public/styles/tokens.css).
 4. **Preserve Attribution**:
    Keep the copyright and upstream attribution notice in [`NOTICE`](../NOTICE) and [`LICENSE`](../LICENSE) referencing

@@ -2,13 +2,23 @@ import "../helpers/test-env";
 import {describe, expect, test} from "bun:test";
 import {join} from "node:path";
 import {
+    DEFAULT_BRAND_LOGO_URL,
+    getBrandAccentColor,
+    getBrandLogoUrl,
+    getBrandPrimaryColor,
     getClaimDeleteDelayHours,
     getClaimDeleteDelayMs,
     getPublicConfig,
     getTrustProxy,
+    IMAGE_QUALITY,
+    parseBrandLogoUrl,
+    parseHexColor,
     resolveAppEnv,
     resolveDataDir,
+    START_MAX_DIM,
+    THUMB_QUALITY,
 } from "../../src/server/config";
+import {buildBrandThemeCss} from "../../src/server/assets";
 import {jsonError, serveJpegFile, servePublicAsset, withSecurityHeaders,} from "../../src/server/http";
 import {makeTestImage, TEST_DATA_DIR} from "../helpers/test-env";
 
@@ -73,12 +83,75 @@ describe("server config and HTTP helpers", () => {
         expect(cfg.appName.length).toBeGreaterThan(0);
         expect(cfg.appSubtitle.length).toBeGreaterThan(0);
         expect(cfg.campusName.length).toBeGreaterThan(0);
+        expect(cfg.brandLogoUrl).toBe(DEFAULT_BRAND_LOGO_URL);
         expect(Array.isArray(cfg.categories)).toBe(true);
         expect(cfg.categories.length).toBeGreaterThan(0);
         expect(cfg.maxFilesPerItem).toBeGreaterThan(0);
         expect(cfg.maxUploadMb).toBeGreaterThan(0);
+        expect(cfg.maxImageDim).toBe(START_MAX_DIM);
         expect(cfg.pageSize).toBeGreaterThan(0);
         expect(cfg.claimDeleteDelayHours).toBeGreaterThanOrEqual(0);
+        expect(IMAGE_QUALITY).toBe(82);
+        expect(THUMB_QUALITY).toBe(78);
+    });
+
+    test("branding parsers validate logo URLs and hex colors safely and serve overrides", async () => {
+        expect(parseBrandLogoUrl("/images/custom-logo.svg")).toBe("/images/custom-logo.svg");
+        expect(parseBrandLogoUrl("  /images/campus_crest.png  ")).toBe("/images/campus_crest.png");
+        expect(parseBrandLogoUrl("")).toBe(DEFAULT_BRAND_LOGO_URL);
+        expect(parseBrandLogoUrl("//evil.example/logo.svg")).toBe(DEFAULT_BRAND_LOGO_URL);
+        expect(parseBrandLogoUrl("https://evil.example/logo.svg")).toBe(DEFAULT_BRAND_LOGO_URL);
+        expect(parseBrandLogoUrl("javascript:alert(1)")).toBe(DEFAULT_BRAND_LOGO_URL);
+        expect(parseBrandLogoUrl("/images/../secret.svg")).toBe(DEFAULT_BRAND_LOGO_URL);
+        expect(parseBrandLogoUrl('/images/logo.svg" onerror="x')).toBe(DEFAULT_BRAND_LOGO_URL);
+
+        expect(parseHexColor("#063")).toBe("#006633");
+        expect(parseHexColor("  #1A2B3C  ")).toBe("#1a2b3c");
+        expect(parseHexColor("")).toBe("");
+        expect(parseHexColor("red")).toBe("");
+        expect(parseHexColor("#12345")).toBe("");
+        expect(parseHexColor("#000000; } body { color: red")).toBe("");
+
+        expect(buildBrandThemeCss("", "")).toBe("");
+        const themeCss = buildBrandThemeCss("#1d4ed8", "#f59e0b");
+        expect(themeCss).toContain("--brand-green: #1d4ed8;");
+        expect(themeCss).toContain("--brand-gold: #f59e0b;");
+        expect(themeCss).toContain(':root[data-theme="dark"]');
+
+        const prevEnv = process.env.DOLPHIN_ENV;
+        const prevLogo = process.env.BRAND_LOGO_URL;
+        const prevPrimary = process.env.BRAND_PRIMARY_COLOR;
+        const prevAccent = process.env.BRAND_ACCENT_COLOR;
+        try {
+            process.env.DOLPHIN_ENV = "test";
+            process.env.BRAND_LOGO_URL = "/images/custom-crest.png";
+            process.env.BRAND_PRIMARY_COLOR = "#123456";
+            process.env.BRAND_ACCENT_COLOR = "#abcdef";
+
+            expect(getBrandLogoUrl()).toBe("/images/custom-crest.png");
+            expect(getBrandPrimaryColor()).toBe("#123456");
+            expect(getBrandAccentColor()).toBe("#abcdef");
+            expect(getPublicConfig().brandLogoUrl).toBe("/images/custom-crest.png");
+
+            const cssRes = await servePublicAsset("/styles/tokens.css");
+            const cssText = await cssRes?.text();
+            expect(cssText).toContain("--brand-green: #123456;");
+            expect(cssText).toContain("--brand-gold: #abcdef;");
+
+            const htmlRes = await servePublicAsset("/");
+            const htmlText = await htmlRes?.text();
+            expect(htmlText).toContain('src="/images/custom-crest.png"');
+            expect(htmlText).not.toContain('src="/images/lemoyne-logo.svg"');
+        } finally {
+            if (prevEnv === undefined) delete process.env.DOLPHIN_ENV;
+            else process.env.DOLPHIN_ENV = prevEnv;
+            if (prevLogo === undefined) delete process.env.BRAND_LOGO_URL;
+            else process.env.BRAND_LOGO_URL = prevLogo;
+            if (prevPrimary === undefined) delete process.env.BRAND_PRIMARY_COLOR;
+            else process.env.BRAND_PRIMARY_COLOR = prevPrimary;
+            if (prevAccent === undefined) delete process.env.BRAND_ACCENT_COLOR;
+            else process.env.BRAND_ACCENT_COLOR = prevAccent;
+        }
     });
 
     test("withSecurityHeaders preserves existing headers and sets all defaults", () => {

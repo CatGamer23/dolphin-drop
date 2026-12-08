@@ -1,0 +1,922 @@
+import {describe, expect, test} from "bun:test";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+
+const PUBLIC_DIR = join(import.meta.dir, "..", "..", "public");
+const apiJs = readFileSync(join(PUBLIC_DIR, "scripts", "api.js"), "utf8");
+const carouselJs = readFileSync(join(PUBLIC_DIR, "scripts", "carousel.js"), "utf8");
+const uploaderJs = readFileSync(join(PUBLIC_DIR, "scripts", "uploader.js"), "utf8");
+const gridJs = readFileSync(join(PUBLIC_DIR, "scripts", "grid.js"), "utf8");
+const detailJs = readFileSync(join(PUBLIC_DIR, "scripts", "detail.js"), "utf8");
+const appJs = readFileSync(join(PUBLIC_DIR, "scripts", "app.js"), "utf8");
+const galleryJs = readFileSync(join(PUBLIC_DIR, "scripts", "gallery.js"), "utf8");
+
+const clientScripts = [apiJs, carouselJs, uploaderJs, gridJs, detailJs, appJs].join("\n");
+
+function makeStorage() {
+    const store = new Map<string, string>();
+    return {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, String(v)),
+        removeItem: (k: string) => store.delete(k),
+    };
+}
+
+function makeStubEl(tag = "div") {
+    const listeners = new Map<string, Array<(evt: any) => void>>();
+    const classes = new Set<string>();
+    const node: Record<string, any> = {
+        tagName: tag.toUpperCase(),
+        children: [] as any[],
+        parentNode: null,
+        style: {} as Record<string, string>,
+        attrs: {} as Record<string, string>,
+        options: [] as any[],
+        hidden: false,
+        disabled: false,
+        value: "",
+        textContent: "",
+        href: "",
+        src: "",
+        alt: "",
+        loading: "",
+        offsetWidth: 100,
+        offsetLeft: 0,
+        scrollTop: 0,
+        isConnected: true,
+        dataset: {} as Record<string, string>,
+        classList: {
+            add: (...names: string[]) => names.forEach((n) => classes.add(n)),
+            remove: (...names: string[]) => names.forEach((n) => classes.delete(n)),
+            contains: (n: string) => classes.has(n),
+            toggle: (n: string, force?: boolean) => {
+                if (force === undefined) {
+                    if (classes.has(n)) classes.delete(n);
+                    else classes.add(n);
+                } else if (force) {
+                    classes.add(n);
+                } else {
+                    classes.delete(n);
+                }
+            },
+        },
+        set className(val: string) {
+            classes.clear();
+            val.split(/\s+/).filter(Boolean).forEach((n) => classes.add(n));
+        },
+        get className() {
+            return [...classes].join(" ");
+        },
+        setAttribute: (k: string, v: string) => {
+            node.attrs[k] = v;
+            if (k === "value") node.value = v;
+        },
+        removeAttribute: (k: string) => delete node.attrs[k],
+        addEventListener: (type: string, fn: (evt: any) => void) => {
+            const list = listeners.get(type) ?? [];
+            list.push(fn);
+            listeners.set(type, list);
+        },
+        dispatch: (type: string, evt: any = {}) => {
+            for (const fn of listeners.get(type) ?? []) fn(evt);
+        },
+        append: (...items: any[]) => {
+            for (const item of items) {
+                if (item?.tagName === "#FRAGMENT") {
+                    node.append(...item.children);
+                    continue;
+                }
+                item.parentNode = node;
+                node.children.push(item);
+                if (tag === "select" && item?.tagName === "OPTION") {
+                    node.options.push(item);
+                }
+            }
+        },
+        appendChild: (item: any) => {
+            node.append(item);
+            return item;
+        },
+        insertBefore: (item: any, ref: any) => {
+            if (item?.tagName === "#FRAGMENT") {
+                for (const c of [...item.children]) node.insertBefore(c, ref);
+                return item;
+            }
+            item.parentNode = node;
+            const idx = ref ? node.children.indexOf(ref) : -1;
+            if (idx === -1) node.children.push(item);
+            else node.children.splice(idx, 0, item);
+            return item;
+        },
+        remove: () => {
+            const parent = node.parentNode;
+            if (parent) {
+                const idx = parent.children.indexOf(node);
+                if (idx !== -1) parent.children.splice(idx, 1);
+                if (tag === "select" && parent.options) {
+                    const optIdx = parent.options.indexOf(node);
+                    if (optIdx !== -1) parent.options.splice(optIdx, 1);
+                }
+                node.parentNode = null;
+            }
+        },
+        replaceChildren: (...items: any[]) => {
+            node.children = [];
+            node.options = [];
+            node.append(...items);
+        },
+        replaceWith: (next: any) => {
+            if (!node.parentNode) return;
+            node.parentNode.insertBefore(next, node);
+            node.remove();
+        },
+        querySelectorAll: (selector: string) => {
+            const cls = selector.startsWith(".") ? selector.slice(1) : null;
+            const res: any[] = [];
+            const walk = (cur: any) => {
+                for (const c of cur.children) {
+                    const match = cls ? c.classList.contains(cls) : c.tagName === selector.toUpperCase();
+                    if (match) res.push(c);
+                    walk(c);
+                }
+            };
+            walk(node);
+            return res;
+        },
+        querySelector: (selector: string) => node.querySelectorAll(selector)[0] ?? null,
+        closest: () => null,
+        focus: () => {
+        },
+        select: () => {
+        },
+        getAnimations: () => [],
+        getBoundingClientRect: () => ({left: 0, top: 0, width: 200, height: 150, bottom: 150}),
+    };
+    return node;
+}
+
+function createHarness(
+    mockFetch: (url: string, init?: RequestInit) => Promise<Response>,
+    options: {
+        reducedMotion?: boolean;
+        href?: string;
+        search?: string;
+        intersectionObserver?: any;
+    } = {},
+) {
+    const localStorage = makeStorage();
+    const sessionStorage = makeStorage();
+    const dataset: Record<string, string> = {};
+    let seq = 0;
+
+    const mockWindow: Record<string, any> = {
+        innerHeight: 900,
+        matchMedia: (query: string) => ({
+            matches:
+                Boolean(options.reducedMotion) && query.includes("prefers-reduced-motion"),
+            addEventListener: () => {
+            },
+        }),
+        localStorage,
+        sessionStorage,
+        location: {
+            href: options.href ?? "http://localhost:3000/",
+            search: options.search ?? "",
+        },
+        history: {
+            replaceState: (_s: unknown, _t: string, nextUrl: string) => {
+                const u = new URL(nextUrl);
+                mockWindow.location.href = u.toString();
+                mockWindow.location.search = u.search;
+            },
+        },
+        ...(options.intersectionObserver
+            ? {IntersectionObserver: options.intersectionObserver}
+            : {}),
+    };
+
+    const mockDoc: Record<string, any> = {
+        title: "Dolphin Drop",
+        documentElement: {dataset},
+        body: makeStubEl("body"),
+        createElement: (tag: string) => makeStubEl(tag),
+        createElementNS: (_ns: string, tag: string) => makeStubEl(tag),
+        createDocumentFragment: () => makeStubEl("#fragment"),
+        querySelector: () => null,
+        getElementById: () => null,
+    };
+
+    const mockUrl = class extends URL {
+        static override createObjectURL() {
+            return `blob:edge-${++seq}`;
+        }
+
+        static override revokeObjectURL() {
+        }
+    };
+
+    const factory = new Function(
+        "window",
+        "document",
+        "localStorage",
+        "sessionStorage",
+        "fetch",
+        "URL",
+        "IntersectionObserver",
+        `${clientScripts}; return { dolphinDrop, formatDate, formatDurationShort, formatBytes, populateCategorySelect, stepIndex, detectSwipeDirection, applyEdgeResistance, uploadFormData, cardSignature };`,
+    );
+
+    const exported = factory(
+        mockWindow,
+        mockDoc,
+        localStorage,
+        sessionStorage,
+        mockFetch,
+        mockUrl,
+        options.intersectionObserver,
+    );
+    const vm = exported.dolphinDrop();
+    vm.$nextTick = (fn?: () => void) => fn?.();
+
+    return {vm, exported, mockWindow, mockDoc, sessionStorage, localStorage};
+}
+
+describe("client edge cases, helpers, error paths, and gallery controls", () => {
+    test("api.js formatters, select population, and carousel pure math helpers work on all edge inputs", () => {
+        const {exported} = createHarness(async () => new Response("{}"));
+        const {
+            formatDate,
+            formatDurationShort,
+            formatBytes,
+            populateCategorySelect,
+            stepIndex,
+            detectSwipeDirection,
+            applyEdgeResistance,
+            cardSignature,
+        } = exported;
+
+        // formatDate
+        expect(formatDate("")).toBe("");
+        expect(formatDate(null)).toBe("");
+        expect(formatDate("not-a-date")).toBe("");
+        expect(formatDate("2026-12-08T12:00:00.000Z").length).toBeGreaterThan(0);
+
+        // formatDurationShort
+        expect(formatDurationShort(0)).toBe("now");
+        expect(formatDurationShort(-500)).toBe("now");
+        expect(formatDurationShort(Number.NaN)).toBe("now");
+        expect(formatDurationShort(30_000)).toBe("< 1m");
+        expect(formatDurationShort(5 * 60_000)).toBe("5m");
+        expect(formatDurationShort(2 * 3_600_000)).toBe("2h");
+        expect(formatDurationShort(2 * 3_600_000 + 15 * 60_000)).toBe("2h 15m");
+        expect(formatDurationShort(24 * 3_600_000)).toBe("1d");
+        expect(formatDurationShort(27 * 3_600_000)).toBe("1d 3h");
+
+        // formatBytes
+        expect(formatBytes(100)).toBe("1 KB");
+        expect(formatBytes(4096)).toBe("4 KB");
+        expect(formatBytes(2.5 * 1024 * 1024)).toBe("2.5 MB");
+
+        // populateCategorySelect preserves first option and previous selection when valid
+        const select = makeStubEl("select");
+        select.remove = (idx: number) => select.options.splice(idx, 1);
+        const allOpt = makeStubEl("option");
+        allOpt.value = "";
+        select.appendChild(allOpt);
+        populateCategorySelect(select, ["Alpha", "Beta"], true);
+        expect(select.options.length).toBe(3);
+        select.value = "Beta";
+        populateCategorySelect(select, ["Alpha", "Beta", "Gamma"], true);
+        expect(select.options.length).toBe(4);
+        expect(select.value).toBe("Beta");
+        populateCategorySelect(null, ["Alpha"]);
+
+        // stepIndex / detectSwipeDirection / applyEdgeResistance
+        expect(stepIndex(0, 0, 1)).toBe(0);
+        expect(stepIndex(0, 3, -1)).toBe(2);
+        expect(stepIndex(2, 3, 1)).toBe(0);
+        expect(detectSwipeDirection(null, 100, 30)).toBe(0);
+        expect(detectSwipeDirection(100, null, 30)).toBe(0);
+        expect(detectSwipeDirection(100, 110, 30)).toBe(0);
+        expect(detectSwipeDirection(150, 100, 30)).toBe(1);
+        expect(detectSwipeDirection(100, 150, 30)).toBe(-1);
+        expect(applyEdgeResistance(100, 0, 3)).toBe(32);
+        expect(applyEdgeResistance(-100, 2, 3)).toBe(-32);
+        expect(applyEdgeResistance(-100, 1, 3)).toBe(-100);
+
+        // cardSignature reflects status and images changes
+        const sigA = cardSignature({
+            id: "1",
+            title: "T",
+            category: "C",
+            location: "L",
+            description: "D",
+            status: "Unclaimed",
+            claimed_at: null,
+            images: ["a.jpg"],
+            created_at: "2026-01-01",
+        });
+        const sigB = cardSignature({
+            id: "1",
+            title: "T",
+            category: "C",
+            location: "L",
+            description: "D",
+            status: "Claimed",
+            claimed_at: "2026-01-02",
+            images: ["a.jpg"],
+            created_at: "2026-01-01",
+        });
+        expect(sigA).not.toBe(sigB);
+    });
+
+    test("gridMixin handles 0-photo cards, keyboard nav, reduced motion, AbortError, filters, and IntersectionObserver", async () => {
+        let observedCallback: ((entries: Array<{ isIntersecting: boolean }>) => void) | null = null;
+        class MockIO {
+            constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) {
+                observedCallback = cb;
+            }
+            observe() {
+            }
+            disconnect() {
+            }
+        }
+
+        let callCount = 0;
+        const {vm} = createHarness(
+            async (_url, init) => {
+                callCount += 1;
+                if (callCount === 2) {
+                    const err = new Error("Aborted");
+                    err.name = "AbortError";
+                    throw err;
+                }
+                if (callCount === 3 && init?.signal?.aborted) {
+                    const err = new Error("Aborted");
+                    err.name = "AbortError";
+                    throw err;
+                }
+                return Response.json({
+                    items:
+                        callCount === 1
+                            ? [
+                                {
+                                    id: "no-img",
+                                    title: "Bare Key",
+                                    category: "Other",
+                                    location: "Quad",
+                                    description: "Plain",
+                                    status: "Claimed",
+                                    claimed_at: "2026-12-01T00:00:00.000Z",
+                                    images: [],
+                                    created_at: "2026-12-01T00:00:00.000Z",
+                                },
+                                {
+                                    id: "multi-img",
+                                    title: "Laptop",
+                                    category: "Electronics",
+                                    location: "Lib",
+                                    description: "Gray",
+                                    status: "Unclaimed",
+                                    claimed_at: null,
+                                    images: ["1.jpg", "2.jpg"],
+                                    created_at: "2026-12-02T00:00:00.000Z",
+                                },
+                            ]
+                            : [
+                                {
+                                    id: "page-2-item",
+                                    title: "Scarf",
+                                    category: "Clothing",
+                                    location: "Hall",
+                                    description: "Wool",
+                                    status: "Unclaimed",
+                                    claimed_at: null,
+                                    images: ["3.jpg"],
+                                    created_at: "2026-12-03T00:00:00.000Z",
+                                },
+                            ],
+                    total: 3,
+                    hasMore: callCount === 1,
+                    queryMs: 0.8,
+                });
+            },
+            {reducedMotion: true, intersectionObserver: MockIO},
+        );
+
+        const itemsGrid = makeStubEl("section");
+        const gridStage = makeStubEl("div");
+        const scrollSentinel = makeStubEl("div");
+        vm.dom = {
+            skeletonGrid: makeStubEl("section"),
+            gridStage,
+            emptyState: makeStubEl("section"),
+            emptySearchIcon: makeStubEl("svg"),
+            emptyBoxIcon: makeStubEl("svg"),
+            emptyTitle: makeStubEl("h2"),
+            emptyBody: makeStubEl("p"),
+            emptyClearBtn: makeStubEl("button"),
+            itemsGrid,
+            loadingLabel: makeStubEl("span"),
+            statsCounts: makeStubEl("span"),
+            shownCount: makeStubEl("strong"),
+            totalCount: makeStubEl("strong"),
+            queryMsPill: makeStubEl("span"),
+            totalPhotosPill: makeStubEl("span"),
+            resetFiltersBtn: makeStubEl("button"),
+            loadMoreWrap: makeStubEl("div"),
+            scrollSentinel,
+            loadMoreBtn: makeStubEl("button"),
+            searchInput: makeStubEl("input"),
+            searchClearBtn: makeStubEl("button"),
+            categoryFilter: makeStubEl("select"),
+            statusFilter: makeStubEl("select"),
+            sortSelect: makeStubEl("select"),
+        };
+
+        await vm.fetchItems(true);
+        expect(itemsGrid.children.length).toBe(2);
+        const noImgCard = vm.cardEls.get("no-img");
+        const multiCard = vm.cardEls.get("multi-img");
+        expect(noImgCard.classList.contains("is-claimed")).toBe(true);
+        expect(noImgCard.querySelector(".carousel-empty")).not.toBeNull();
+        expect(multiCard.querySelector(".carousel-controls")).not.toBeNull();
+
+        // Card keyboard navigation cycles images on ArrowRight / ArrowLeft
+        multiCard.dispatch("keydown", {
+            key: "ArrowRight",
+            preventDefault: () => {
+            },
+        });
+        expect(vm.cardIndex(vm.items[1])).toBe(1);
+        multiCard.dispatch("keydown", {
+            key: "ArrowLeft",
+            preventDefault: () => {
+            },
+        });
+        expect(vm.cardIndex(vm.items[1])).toBe(0);
+        // Nested button keydown is ignored
+        multiCard.dispatch("keydown", {
+            key: "Enter",
+            target: {closest: () => ({tagName: "BUTTON"})},
+            preventDefault: () => {
+                throw new Error("should not preventDefault");
+            },
+        });
+
+        // Touch drag suppression blocks accidental click immediately after swipe
+        vm.onCardTouchStart("multi-img", {changedTouches: [{clientX: 200, clientY: 50}]});
+        vm.onCardTouchMove(vm.items[1], {changedTouches: [{clientX: 150, clientY: 50}]});
+        vm.onCardTouchCancel(vm.items[1]);
+        expect(vm.touchStarts["multi-img"]).toBeUndefined();
+
+        // AbortError leaves fetchError empty
+        await vm.fetchItems(true);
+        expect(vm.fetchError).toBe("");
+
+        // Setup infinite scroll and trigger intersection -> loads page 2
+        vm.hasMore = true;
+        vm.loading = false;
+        vm.loadingMore = false;
+        vm.setupInfiniteScroll();
+        expect(observedCallback).not.toBeNull();
+        observedCallback!([{isIntersecting: true}]);
+        await new Promise((r) => setTimeout(r, 10));
+        expect(vm.items.some((x: { id: string }) => x.id === "page-2-item")).toBe(true);
+
+        // clearSearch and resetFilters update state and inputs
+        vm.search = "Laptop";
+        vm.category = "Electronics";
+        vm.status = "Unclaimed";
+        vm.sort = "oldest";
+        vm.clearSearch(true);
+        expect(vm.search).toBe("");
+        vm.resetFilters();
+        expect(vm.category).toBe("");
+        expect(vm.status).toBe("");
+        expect(vm.sort).toBe("newest");
+    });
+
+    test("detailMixin handles deep-link fallback, execCommand copy, edit Escape priority, and photo index adjustment", async () => {
+        const item = {
+            id: "d-1",
+            title: "Watch",
+            category: "Other",
+            location: "Gym",
+            description: "Silver",
+            status: "Unclaimed",
+            claimed_at: null,
+            images: ["a.jpg", "b.jpg", "c.jpg"],
+            created_at: "2026-12-01T00:00:00.000Z",
+        };
+        let failFetchItem = false;
+        const {vm, mockWindow, mockDoc} = createHarness(
+            async (url, init) => {
+                if (url === "/api/items/missing-dl") {
+                    return Response.json({error: "Not found"}, {status: 404});
+                }
+                if (url === "/api/items/d-1" && (!init?.method || init.method === "GET")) {
+                    if (failFetchItem) return Response.json({error: "Err"}, {status: 500});
+                    return Response.json(item);
+                }
+                if (url.startsWith("/api/items/d-1/photos/") && init?.method === "DELETE") {
+                    const name = decodeURIComponent(url.split("/").pop()!);
+                    item.images = item.images.filter((x) => x !== name);
+                    return Response.json(item);
+                }
+                if (url === "/api/items/d-1" && init?.method === "DELETE") {
+                    return Response.json({error: "Delete failed"}, {status: 409});
+                }
+                return Response.json({totalItems: 1, totalPhotos: 3, categories: {}});
+            },
+            {href: "http://localhost:3000/?item=missing-dl", search: "?item=missing-dl"},
+        );
+
+        // Deep link to missing item clears ?item= from URL
+        await vm.openDeepLinkedItem();
+        expect(mockWindow.location.search).toBe("");
+
+        // Deep link to valid server item opens modal
+        mockWindow.location.href = "http://localhost:3000/?item=d-1";
+        mockWindow.location.search = "?item=d-1";
+        vm.dom = {
+            detailOverlay: makeStubEl("div"),
+            detailSheet: makeStubEl("div"),
+            detailCategory: makeStubEl("span"),
+            detailStatusBadge: makeStubEl("span"),
+            detailDate: makeStubEl("span"),
+            detailTitle: makeStubEl("h2"),
+            detailLocation: makeStubEl("strong"),
+            detailDescription: makeStubEl("p"),
+            detailCarousel: makeStubEl("div"),
+            detailPrevBtn: makeStubEl("button"),
+            detailNextBtn: makeStubEl("button"),
+            detailCounter: makeStubEl("span"),
+            detailThumbs: makeStubEl("div"),
+            detailTrack: makeStubEl("div"),
+            detailAppendWrap: makeStubEl("div"),
+            detailAppendLabel: makeStubEl("label"),
+            detailSlotsLeft: makeStubEl("span"),
+            detailAppendInput: makeStubEl("input"),
+            detailAppendStatus: makeStubEl("span"),
+            detailFullLink: makeStubEl("a"),
+            detailContent: makeStubEl("div"),
+            detailEditForm: makeStubEl("form"),
+            detailEditTitle: makeStubEl("input"),
+            detailEditCategory: makeStubEl("select"),
+            detailEditLocation: makeStubEl("input"),
+            detailEditDescription: makeStubEl("textarea"),
+            detailAdminBar: makeStubEl("div"),
+            detailEditBtn: makeStubEl("button"),
+            detailEditSaveBtn: makeStubEl("button"),
+            detailClaimBtn: makeStubEl("button"),
+            detailDeleteArea: makeStubEl("div"),
+            detailDeleteBtn: makeStubEl("button"),
+            detailDeleteConfirm: makeStubEl("div"),
+            detailDeleteConfirmBtn: makeStubEl("button"),
+            detailDeleteCancelBtn: makeStubEl("button"),
+            detailCopyLinkBtn: makeStubEl("button"),
+            detailCopyLinkLabel: makeStubEl("span"),
+            detailError: makeStubEl("p"),
+            createOverlay: makeStubEl("div"),
+            loginOverlay: makeStubEl("div"),
+        };
+        await vm.openDeepLinkedItem();
+        expect(vm.modalOpen).toBe(true);
+        expect(vm.selectedItem.id).toBe("d-1");
+
+        // Legacy execCommand("copy") fallback works when navigator.clipboard is absent
+        const prevNav = (globalThis as { navigator?: unknown }).navigator;
+        let execCmdCalled = "";
+        (globalThis as { navigator?: unknown }).navigator = {};
+        mockDoc.execCommand = (cmd: string) => {
+            execCmdCalled = cmd;
+            return true;
+        };
+        try {
+            await vm.copySelectedItemLink();
+            expect(execCmdCalled).toBe("copy");
+            expect(vm.dom.detailCopyLinkLabel.textContent).toBe("Copied");
+        } finally {
+            (globalThis as { navigator?: unknown }).navigator = prevNav;
+        }
+
+        // Remove photo before active modalIndex decrements modalIndex cleanly
+        vm.token = "tok";
+        vm.modalIndex = 2;
+        await vm.removePhotoFromSelected("a.jpg");
+        expect(vm.modalIndex).toBe(1);
+        await vm.removePhotoFromSelected("c.jpg");
+        expect(vm.modalIndex).toBe(0);
+
+        // Escape priority: editing -> cancels edit; confirmingDelete -> cancels confirm; else closes modal
+        vm.openItemEdit();
+        expect(vm.isEditingItem).toBe(true);
+        vm.handleKeydown({key: "Escape"});
+        expect(vm.isEditingItem).toBe(false);
+        expect(vm.modalOpen).toBe(true);
+
+        vm.selectedItem.status = "Claimed";
+        vm.selectedItem.claimed_at = "2020-01-01T00:00:00.000Z";
+        vm.beginDeleteConfirm();
+        expect(vm.confirmingDelete).toBe(true);
+        vm.handleKeydown({key: "Escape"});
+        expect(vm.confirmingDelete).toBe(false);
+        expect(vm.modalOpen).toBe(true);
+
+        // removeItem error resets confirmingDelete and surfaces error
+        vm.beginDeleteConfirm();
+        await vm.removeItem("d-1");
+        expect(vm.confirmingDelete).toBe(false);
+        expect(vm.errorMsg).toBe("Delete failed");
+
+        // getDeleteAvailability with invalid claimed_at allows delete immediately
+        expect(
+            vm.getDeleteAvailability({status: "Claimed", claimed_at: "not-a-date"})
+                .canDelete,
+        ).toBe(true);
+    });
+
+    test("login/logout/create dialogs, uploadFormData failure/abort, and 401 session expiration work", async () => {
+        let loginFails = true;
+        let logoutCalled = false;
+        const {vm, sessionStorage, exported} = createHarness(async (url) => {
+            if (url === "/api/login") {
+                if (loginFails) {
+                    return Response.json({error: "Bad password"}, {status: 401});
+                }
+                return Response.json({token: "fresh-tok"});
+            }
+            if (url === "/api/logout") {
+                logoutCalled = true;
+                return new Response(null, {status: 204});
+            }
+            return Response.json({});
+        });
+
+        const passEl = makeStubEl("input");
+        const createTitleEl = makeStubEl("input");
+        vm.dom = {
+            loginOverlay: makeStubEl("div"),
+            loginSheet: makeStubEl("div"),
+            loginOpenBtn: makeStubEl("button"),
+            loginPass: passEl,
+            loginError: makeStubEl("p"),
+            createOverlay: makeStubEl("div"),
+            createSheet: makeStubEl("div"),
+            createOpenBtn: makeStubEl("button"),
+            createTitle: createTitleEl,
+            createCategory: makeStubEl("select"),
+            createLocation: makeStubEl("input"),
+            createDescription: makeStubEl("textarea"),
+            createForm: {
+                reset: () => {
+                }
+            },
+            createError: makeStubEl("p"),
+            createCancelBtn: makeStubEl("button"),
+            createSubmitBtn: makeStubEl("button"),
+            adminActions: makeStubEl("div"),
+            toolbar: makeStubEl("div"),
+            themeSwitcher: makeStubEl("div"),
+            themeSelect: makeStubEl("select"),
+            logoutBtn: makeStubEl("button"),
+            clearPhotosBtn: makeStubEl("button"),
+            dropzoneSub: makeStubEl("div"),
+            previewGrid: makeStubEl("div"),
+            dropzone: makeStubEl("div"),
+            uploadProgressWrap: makeStubEl("div"),
+            uploadProgressBar: makeStubEl("progress"),
+            uploadProgressLabel: makeStubEl("span"),
+            detailOverlay: makeStubEl("div"),
+        };
+
+        // Failed login sets error and stays open
+        vm.openAdminLogin();
+        expect(vm.showLogin).toBe(true);
+        await vm.login();
+        expect(vm.errorMsg).toBe("Bad password");
+        expect(vm.token).toBe("");
+
+        // Successful login saves token and closes modal
+        loginFails = false;
+        vm.password = "good";
+        await vm.login();
+        expect(vm.token).toBe("fresh-tok");
+        expect(sessionStorage.getItem("dd_token")).toBe("fresh-tok");
+        expect(vm.showLogin).toBe(false);
+
+        // Escape in create modal is blocked while isSubmitting=true, allowed when false
+        vm.openCreateModal();
+        expect(vm.showCreate).toBe(true);
+        vm.isSubmitting = true;
+        vm.handleKeydown({key: "Escape"});
+        expect(vm.showCreate).toBe(true);
+        vm.isSubmitting = false;
+        vm.handleKeydown({key: "Escape"});
+        expect(vm.showCreate).toBe(false);
+
+        // Logout clears token and calls /api/logout
+        await vm.logout();
+        expect(vm.token).toBe("");
+        expect(sessionStorage.getItem("dd_token")).toBeNull();
+        expect(logoutCalled).toBe(true);
+
+        // uploadFormData handles network error, abort, and HTTP error responses
+        const prevXhr = (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
+        const makeFailXhrClass = (mode: "error" | "abort" | "http401") =>
+            class {
+                listeners = new Map<string, () => void>();
+                upload = {
+                    addEventListener: () => {
+                    },
+                };
+                status = 401;
+                responseText = JSON.stringify({error: "Unauthorized"});
+                open() {
+                }
+                setRequestHeader() {
+                }
+                addEventListener(type: string, fn: () => void) {
+                    this.listeners.set(type, fn);
+                }
+                send() {
+                    this.listeners.get(mode === "http401" ? "load" : mode)?.();
+                }
+            };
+        try {
+            (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest =
+                makeFailXhrClass("error");
+            let netErr: unknown;
+            try {
+                await exported.uploadFormData("/api/items", new FormData(), "t", () => {
+                });
+            } catch (err) {
+                netErr = err;
+            }
+            expect((netErr as Error)?.message).toContain("Network error");
+
+            (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest =
+                makeFailXhrClass("abort");
+            let abortErr: unknown;
+            try {
+                await exported.uploadFormData("/api/items", new FormData(), "t", () => {
+                });
+            } catch (err) {
+                abortErr = err;
+            }
+            expect((abortErr as Error)?.message).toContain("Upload aborted");
+
+            (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest =
+                makeFailXhrClass("http401");
+            vm.token = "expired";
+            await vm.createItem();
+            expect(vm.token).toBe("");
+            expect(vm.errorMsg).toContain("Session expired");
+        } finally {
+            (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = prevXhr;
+        }
+    });
+
+    test("gallery.js handles photo clamping, Arrow/Home/End keys, error states, and closeTab fallback", async () => {
+        const storage = makeStorage();
+        storage.setItem("dd_theme", "dark");
+        const listeners = new Map<string, Array<(evt: any) => void>>();
+        let assignedUrl = "";
+        let backCalled = 0;
+
+        const els = new Map<string, any>();
+        for (const id of [
+            "gallery-error",
+            "gallery-error-msg",
+            "gallery-viewer",
+            "gallery-stage",
+            "gallery-back-btn",
+            "gallery-track",
+            "gallery-prev-btn",
+            "gallery-next-btn",
+            "gallery-dots",
+        ]) {
+            const el = makeStubEl("div");
+            el.addEventListener = (type: string, fn: (evt: any) => void) => {
+                const list = listeners.get(`${id}:${type}`) ?? [];
+                list.push(fn);
+                listeners.set(`${id}:${type}`, list);
+            };
+            els.set(id, el);
+        }
+
+        const mockWin: Record<string, any> = {
+            closed: false,
+            close: () => {
+            },
+            history: {
+                length: 1,
+                replaceState: () => {
+                },
+                back: () => {
+                    backCalled += 1;
+                },
+            },
+            location: {
+                href: "http://localhost:3000/gallery?item=g-2&photo=999",
+                search: "?item=g-2&photo=999",
+                assign: (u: string) => {
+                    assignedUrl = u;
+                },
+            },
+            matchMedia: () => ({
+                matches: false,
+                addEventListener: () => {
+                },
+            }),
+            addEventListener: (type: string, fn: (evt: any) => void) => {
+                const list = listeners.get(`win:${type}`) ?? [];
+                list.push(fn);
+                listeners.set(`win:${type}`, list);
+            },
+            localStorage: storage,
+        };
+        const mockDoc: Record<string, any> = {
+            title: "Dolphin Drop",
+            documentElement: {dataset: {}},
+            getElementById: (id: string) => els.get(id) ?? null,
+            createElement: (tag: string) => makeStubEl(tag),
+            createDocumentFragment: () => makeStubEl("#fragment"),
+        };
+
+        let mockMode: "ok" | "no-photos" | "not-found" = "ok";
+        const factory = new Function(
+            "window",
+            "document",
+            "localStorage",
+            "fetch",
+            `${apiJs}; ${carouselJs}; ${galleryJs}; return galleryViewer;`,
+        );
+        const makeViewer = () =>
+            factory(mockWin, mockDoc, storage, async (url: string) => {
+                if (url === "/api/config") return Response.json({appName: "Dolphin Drop"});
+                if (mockMode === "not-found") return Response.json({error: "404"}, {status: 404});
+                if (mockMode === "no-photos") {
+                    return Response.json({id: "g-2", title: "Empty", images: []});
+                }
+                return Response.json({
+                    id: "g-2",
+                    title: "Backpack",
+                    images: ["1.jpg", "2.jpg", "3.jpg"],
+                });
+            })();
+
+        // 1. Clamps out-of-range photo index to maxIdx (2) and responds to Home/End/Arrow keys
+        const v1 = makeViewer();
+        await v1.init();
+        expect(mockDoc.documentElement.dataset.theme).toBe("dark");
+        expect(v1.index).toBe(2);
+
+        listeners.get("win:keydown")?.forEach((fn) =>
+            fn({
+                key: "Home",
+                preventDefault: () => {
+                },
+            }),
+        );
+        expect(v1.index).toBe(0);
+        listeners.get("win:keydown")?.forEach((fn) =>
+            fn({
+                key: "End",
+                preventDefault: () => {
+                },
+            }),
+        );
+        expect(v1.index).toBe(2);
+        listeners.get("win:keydown")?.forEach((fn) => fn({key: "ArrowLeft"}));
+        expect(v1.index).toBe(1);
+        listeners.get("win:keydown")?.forEach((fn) => fn({key: "ArrowRight"}));
+        expect(v1.index).toBe(2);
+
+        // closeTab falls back to location.assign when history.length === 1 and !window.closed
+        v1.closeTab();
+        await new Promise((r) => setTimeout(r, 110));
+        expect(assignedUrl).toBe("/?item=g-2");
+
+        // When history.length > 1, closeTab calls history.back()
+        mockWin.history.length = 3;
+        v1.closeTab();
+        await new Promise((r) => setTimeout(r, 110));
+        expect(backCalled).toBe(1);
+
+        // 2. Listing with 0 photos shows error state
+        mockMode = "no-photos";
+        const v2 = makeViewer();
+        await v2.init();
+        expect(els.get("gallery-error").hidden).toBe(false);
+        expect(els.get("gallery-error-msg").textContent).toContain("does not have any photos");
+
+        // 3. Missing listing shows not-found error state
+        mockMode = "not-found";
+        const v3 = makeViewer();
+        await v3.init();
+        expect(els.get("gallery-error").hidden).toBe(false);
+        expect(els.get("gallery-error-msg").textContent).toContain("could not be found");
+    });
+});

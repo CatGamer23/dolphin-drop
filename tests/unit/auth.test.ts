@@ -115,9 +115,122 @@ describe("auth security model", () => {
                 headers: {"x-forwarded-for": "not-an-ip"},
             });
             expect(resolveClientIp(badHeaderReq, "127.0.0.1")).toBe("127.0.0.1");
+
+            // Precedence: cf-connecting-ip > x-forwarded-for > x-real-ip, plus IPv6 & empty peer fallback
+            const cfReq = new Request("http://localhost/api/login", {
+                headers: {
+                    "cf-connecting-ip": "2001:db8::1",
+                    "x-forwarded-for": "203.0.113.9",
+                    "x-real-ip": "198.51.100.5",
+                },
+            });
+            expect(resolveClientIp(cfReq, "127.0.0.1")).toBe("2001:db8::1");
+
+            const mixedXffReq = new Request("http://localhost/api/login", {
+                headers: {
+                    "x-forwarded-for": "unknown, 198.51.100.42",
+                    "x-real-ip": "198.51.100.5",
+                },
+            });
+            expect(resolveClientIp(mixedXffReq, "127.0.0.1")).toBe("198.51.100.42");
+
+            const realIpOnlyReq = new Request("http://localhost/api/login", {
+                headers: {"x-real-ip": "198.51.100.5"},
+            });
+            expect(resolveClientIp(realIpOnlyReq, null)).toBe("198.51.100.5");
+
+            const noHeaderNoPeerReq = new Request("http://localhost/api/login");
+            expect(resolveClientIp(noHeaderNoPeerReq, null)).toBe("local");
         } finally {
             if (prevTrustProxy === undefined) delete process.env.TRUST_PROXY;
             else process.env.TRUST_PROXY = prevTrustProxy;
+        }
+    });
+
+    test("handles 256-char passwords, malformed Bearer tokens, MAX_SESSIONS eviction, and per-IP rate limits", () => {
+        const prevPass = process.env.ADMIN_PASSWORD;
+        try {
+            const maxPass = "p".repeat(256);
+            process.env.ADMIN_PASSWORD = maxPass;
+            const tok256 = verifyAdminLogin(maxPass);
+            expect(tok256).toBeString();
+            expect(verifyAdminLogin("p".repeat(257))).toBeNull();
+            if (tok256) {
+                revokeAdminSession(
+                    new Request("http://localhost/", {
+                        headers: {Authorization: `Bearer ${tok256}`},
+                    }),
+                );
+            }
+        } finally {
+            process.env.ADMIN_PASSWORD = prevPass;
+        }
+
+        // Malformed Bearer headers and safe no-op revocations
+        for (const authHeader of [
+            "",
+            "Bearer",
+            "Bearer ",
+            "Bearer    ",
+            `Bearer ${"a".repeat(129)}`,
+        ]) {
+            const req = new Request("http://localhost/", {
+                headers: authHeader ? {Authorization: authHeader} : {},
+            });
+            expect(isAdminRequest(req)).toBe(false);
+            revokeAdminSession(req);
+        }
+
+        // Trimmed Bearer token works
+        const activeToken = verifyAdminLogin("test-admin-password-123")!;
+        const paddedReq = new Request("http://localhost/", {
+            headers: {Authorization: `Bearer   ${activeToken}   `},
+        });
+        expect(isAdminRequest(paddedReq)).toBe(true);
+        revokeAdminSession(paddedReq);
+
+        // MAX_SESSIONS (64) evicts the oldest session when exceeded
+        const issued: string[] = [];
+        for (let i = 0; i < 65; i++) {
+            const t = verifyAdminLogin("test-admin-password-123");
+            expect(t).toBeString();
+            issued.push(t!);
+        }
+        expect(
+            isAdminRequest(
+                new Request("http://localhost/", {
+                    headers: {Authorization: `Bearer ${issued[0]}`},
+                }),
+            ),
+        ).toBe(false);
+        expect(
+            isAdminRequest(
+                new Request("http://localhost/", {
+                    headers: {Authorization: `Bearer ${issued[64]}`},
+                }),
+            ),
+        ).toBe(true);
+        for (const t of issued) {
+            revokeAdminSession(
+                new Request("http://localhost/", {
+                    headers: {Authorization: `Bearer ${t}`},
+                }),
+            );
+        }
+
+        // Rate limiting is isolated per IP and prunes large maps safely
+        const ipA = "203.0.113.10";
+        const ipB = "203.0.113.11";
+        for (let i = 0; i < 10; i++) recordLoginFailure(ipA);
+        expect(getLoginRetryAfterSec(ipA)).toBeGreaterThan(0);
+        expect(getLoginRetryAfterSec(ipB)).toBe(0);
+        clearLoginFailures(ipA);
+
+        for (let i = 0; i < 260; i++) {
+            recordLoginFailure(`192.0.2.${i}`);
+        }
+        for (let i = 0; i < 260; i++) {
+            clearLoginFailures(`192.0.2.${i}`);
         }
     });
 });

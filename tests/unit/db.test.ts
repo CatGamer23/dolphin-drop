@@ -2,8 +2,14 @@ import "../helpers/test-env";
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {CATEGORIES} from "../../src/server/config";
 import {db, type ItemRecord} from "../../src/server/db/connection";
-import {deleteItemById, insertItem, insertItemsBulk, updateItemImages,} from "../../src/server/db/mutations";
-import {getItemById, getStats, queryItems,} from "../../src/server/db/queries";
+import {
+    deleteItemById,
+    insertItem,
+    insertItemsBulk,
+    updateItemById,
+    updateItemImages,
+} from "../../src/server/db/mutations";
+import {getItemById, getStats, isImageReferenced, queryItems,} from "../../src/server/db/queries";
 
 function clearItemsTable() {
     db.run("DELETE FROM items");
@@ -117,5 +123,130 @@ describe("database CRUD, FTS5 trigram search, pagination, and performance", () =
         const lastPage = queryItems({page: 9999, limit: 36});
         expect(lastPage.page).toBe(lastPage.totalPages);
         expect(lastPage.hasMore).toBe(false);
+    });
+
+    test("handles update triggers, delete triggers, status filters, reference counts, and edge inputs", () => {
+        clearItemsTable();
+
+        // Empty table stats and query
+        expect(getStats()).toEqual({
+            totalItems: 0,
+            totalPhotos: 0,
+            claimedItems: 0,
+            unclaimedItems: 0,
+            categories: {},
+        });
+        const emptyRes = queryItems({q: "   ", page: 0, limit: 999});
+        expect(emptyRes.items).toEqual([]);
+        expect(emptyRes.total).toBe(0);
+        expect(emptyRes.page).toBe(1);
+        expect(emptyRes.limit).toBe(100);
+        expect(emptyRes.totalPages).toBe(1);
+        expect(emptyRes.hasMore).toBe(false);
+
+        const item1: ItemRecord = {
+            id: "edge-1",
+            title: "Titanium Keyring",
+            category: "Keys & Cards",
+            location: "Grewen Hall",
+            description: "Contains backslash \\ marker and brass fob",
+            status: "Unclaimed",
+            claimed_at: null,
+            images: ["shared-a.jpg", "only-1.jpg"],
+            created_at: "2026-12-01T10:00:00.000Z",
+        };
+        const item2: ItemRecord = {
+            id: "edge-2",
+            title: "Claimed Umbrella",
+            category: "Other",
+            location: "Reilly Center",
+            description: "Compact black umbrella",
+            status: "Claimed",
+            claimed_at: "2026-12-02T10:00:00.000Z",
+            images: ["shared-a.jpg"],
+            created_at: "2026-12-02T10:00:00.000Z",
+        };
+
+        insertItemsBulk([item1, item2]);
+        expect(isImageReferenced("shared-a.jpg")).toBe(true);
+        expect(isImageReferenced("only-1.jpg")).toBe(true);
+        expect(isImageReferenced("never-used.jpg")).toBe(false);
+
+        // Upsert replaces existing item without duplicating
+        insertItemsBulk([{...item1, title: "Titanium Keyring Updated"}]);
+        expect(getStats().totalItems).toBe(2);
+
+        // Status filtering and stats counts
+        const stats = getStats();
+        expect(stats.claimedItems).toBe(1);
+        expect(stats.unclaimedItems).toBe(1);
+        expect(stats.totalPhotos).toBe(3);
+
+        expect(queryItems({status: "Claimed"}).items.map((x) => x.id)).toEqual([
+            "edge-2",
+        ]);
+        expect(queryItems({status: "Unclaimed"}).items.map((x) => x.id)).toEqual([
+            "edge-1",
+        ]);
+
+        // 1-char and backslash-escaped LIKE search
+        expect(queryItems({q: "\\"}).total).toBe(1);
+        expect(queryItems({q: "K"}).total).toBeGreaterThanOrEqual(1);
+
+        // updateItemById updates FTS5 index (old term gone, new term matches)
+        updateItemById("edge-1", {
+            title: "Platinum Wallet",
+            category: "Keys & Cards",
+            location: "Falcone Library",
+            description: "Updated leather sleeve",
+            status: "Claimed",
+            claimed_at: "2026-12-03T12:00:00.000Z",
+        });
+        expect(queryItems({q: "Titanium"}).total).toBe(0);
+        expect(queryItems({q: "Platinum"}).total).toBe(1);
+        expect(getStats().claimedItems).toBe(2);
+
+        // Delete item triggers items_ad and updates isImageReferenced
+        deleteItemById("edge-1");
+        expect(queryItems({q: "Platinum"}).total).toBe(0);
+        expect(isImageReferenced("only-1.jpg")).toBe(false);
+        expect(isImageReferenced("shared-a.jpg")).toBe(true);
+
+        deleteItemById("edge-2");
+        expect(isImageReferenced("shared-a.jpg")).toBe(false);
+
+        // Malformed images_json and non-string entries are handled defensively
+        db.run(
+            `INSERT INTO items (id, title, category, location, description, status, claimed_at, images_json, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+                "corrupt-json-1",
+                "Corrupt JSON Row",
+                "Other",
+                "Campus",
+                "Bad JSON",
+                "Unclaimed",
+                null,
+                "{not-valid-json",
+                "2026-12-01T00:00:00.000Z",
+            ],
+        );
+        db.run(
+            `INSERT INTO items (id, title, category, location, description, status, claimed_at, images_json, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+                "mixed-json-1",
+                "Mixed JSON Row",
+                "Other",
+                "Campus",
+                "Mixed array",
+                "Unclaimed",
+                null,
+                '["ok.jpg", 123, null, "also-ok.jpg"]',
+                "2026-12-01T00:00:00.000Z",
+            ],
+        );
+        expect(getItemById("corrupt-json-1")?.images).toEqual([]);
+        expect(getItemById("mixed-json-1")?.images).toEqual(["ok.jpg", "also-ok.jpg"]);
     });
 });

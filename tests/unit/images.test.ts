@@ -42,10 +42,27 @@ describe("image validation, compression, thumbnails, and path safety", () => {
             false,
         ); // %PDF
         expect(hasValidImageMagic(new Uint8Array([0xff, 0xd8]))).toBe(false);
+        expect(hasValidImageMagic(new Uint8Array(0))).toBe(false);
+        expect(hasValidImageMagic(new Uint8Array([0x89, 0x50, 0x4e]))).toBe(false);
+        // RIFF....WAVE is not WebP, and 11-byte RIFF is truncated
+        expect(
+            hasValidImageMagic(new TextEncoder().encode("RIFF1234WAVE")),
+        ).toBe(false);
+        expect(
+            hasValidImageMagic(new TextEncoder().encode("RIFF1234WEB")),
+        ).toBe(false);
     });
 
     test("rejects path traversal and unsafe filenames", () => {
         expect(sanitizeImageName("valid-uuid_123.jpg")).toBe("valid-uuid_123.jpg");
+        expect(sanitizeImageName("  trimmed_name-1.jpg  ")).toBe("trimmed_name-1.jpg");
+        expect(sanitizeImageName(`${"a".repeat(128)}.jpg`)).toBe(
+            `${"a".repeat(128)}.jpg`,
+        );
+        expect(sanitizeImageName(`${"a".repeat(129)}.jpg`)).toBe("");
+        expect(sanitizeImageName("UPPERCASE.JPG")).toBe("");
+        expect(sanitizeImageName("has space.jpg")).toBe("");
+        expect(sanitizeImageName("sub\\file.jpg")).toBe("");
         expect(sanitizeImageName("..")).toBe("");
         expect(sanitizeImageName("../secret.jpg")).toBe("");
         expect(sanitizeImageName("sub/file.jpg")).toBe("");
@@ -56,6 +73,7 @@ describe("image validation, compression, thumbnails, and path safety", () => {
 
         expect(resolveSafeStoragePath(UPLOAD_DIR, "..")).toBeNull();
         expect(resolveSafeStoragePath(UPLOAD_DIR, "../../etc/passwd")).toBeNull();
+        expect(resolveSafeStoragePath(UPLOAD_DIR, "")).toBeNull();
         expect(resolveSafeStoragePath(UPLOAD_DIR, "safe-123.jpg")).toBe(
             join(UPLOAD_DIR, "safe-123.jpg"),
         );
@@ -189,5 +207,65 @@ describe("image validation, compression, thumbnails, and path safety", () => {
 
         // Idempotent when already deleted
         await deleteStoredImage(name);
+        // Invalid filenames are safe no-ops
+        await deleteStoredImage("../outside.jpg");
+    });
+
+    test("saveImageBuffer rejects unsafe output names, preserves small dimensions, and normalizes EXIF orientation", async () => {
+        const smallBytes = await makeTestImage("png", 120, 90);
+        let invalidNameErr: unknown;
+        try {
+            await saveImageBuffer(smallBytes, "../evil.jpg");
+        } catch (err) {
+            invalidNameErr = err;
+        }
+        expect((invalidNameErr as Error)?.message).toContain(
+            "Invalid output image filename",
+        );
+
+        const savedSmall = await saveImageBuffer(smallBytes);
+        createdFiles.push(savedSmall);
+        const smallMeta = await sharp(
+            await Bun.file(join(UPLOAD_DIR, savedSmall)).arrayBuffer(),
+        ).metadata();
+        expect(smallMeta.width).toBe(120);
+        expect(smallMeta.height).toBe(90);
+
+        // 160x80 image tagged with EXIF orientation 6 (90 deg CW) becomes 80x160 after auto-rotation
+        const rotatedBytes = await sharp({
+            create: {
+                width: 160,
+                height: 80,
+                channels: 3,
+                background: {r: 10, g: 120, b: 80},
+            },
+        })
+            .withMetadata({orientation: 6})
+            .jpeg()
+            .toBuffer();
+
+        const savedRotated = await saveImageBuffer(new Uint8Array(rotatedBytes));
+        createdFiles.push(savedRotated);
+        const rotMeta = await sharp(
+            await Bun.file(join(UPLOAD_DIR, savedRotated)).arrayBuffer(),
+        ).metadata();
+        expect(rotMeta.width).toBe(80);
+        expect(rotMeta.height).toBe(160);
+    });
+
+    test("ensureThumbnail returns null cleanly for corrupt source files and deduplicates missing files", async () => {
+        const corruptName = `corrupt-${crypto.randomUUID()}.jpg`;
+        createdFiles.push(corruptName);
+        await Bun.write(join(UPLOAD_DIR, corruptName), "not valid image bytes");
+
+        expect(await ensureThumbnail(corruptName)).toBeNull();
+
+        const missingName = `missing-${crypto.randomUUID()}.jpg`;
+        const [m1, m2] = await Promise.all([
+            ensureThumbnail(missingName),
+            ensureThumbnail(missingName),
+        ]);
+        expect(m1).toBeNull();
+        expect(m2).toBeNull();
     });
 });

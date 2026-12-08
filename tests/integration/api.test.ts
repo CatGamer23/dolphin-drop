@@ -1,6 +1,6 @@
 import "../helpers/test-env";
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
-import {readdirSync} from "node:fs";
+import {readdirSync, unlinkSync} from "node:fs";
 import {join} from "node:path";
 import sharp from "sharp";
 import {startServer} from "../../src/server/app";
@@ -17,6 +17,7 @@ beforeAll(() => {
     // noinspection SqlWithoutWhere
     db.run("DELETE FROM items");
     clearLoginFailures("127.0.0.1");
+    clearLoginFailures("::ffff:127.0.0.1");
     clearLoginFailures("::1");
     clearLoginFailures("local");
     server = startServer(0);
@@ -533,7 +534,341 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
         expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
 
         clearLoginFailures("127.0.0.1");
+        clearLoginFailures("::ffff:127.0.0.1");
         clearLoginFailures("::1");
         clearLoginFailures("local");
+    });
+
+    test("handles 404 routes, invalid IDs, lazy thumbnail regeneration, and validation edge cases", async () => {
+        // Public 404s, /gallery.html, and unsupported HTTP methods
+        expect((await fetch(`${baseUrl}/gallery.html`)).status).toBe(200);
+        expect((await fetch(`${baseUrl}/does-not-exist`)).status).toBe(404);
+        expect((await fetch(`${baseUrl}/styles/missing.css`)).status).toBe(404);
+        expect((await fetch(`${baseUrl}/api/unknown`)).status).toBe(404);
+        expect(
+            (await fetch(`${baseUrl}/api/unknown`, {method: "POST"})).status,
+        ).toBe(404);
+        expect(
+            (await fetch(`${baseUrl}/api/items`, {method: "PUT"})).status,
+        ).toBe(404);
+        expect((await fetch(`${baseUrl}/uploads/missing-file.jpg`)).status).toBe(404);
+        expect((await fetch(`${baseUrl}/thumbs/missing-file.jpg`)).status).toBe(404);
+
+        // Single-item lookup errors
+        expect((await fetch(`${baseUrl}/api/items/bad%20id!`)).status).toBe(400);
+        expect((await fetch(`${baseUrl}/api/items/nonexistent-id-123`)).status).toBe(
+            404,
+        );
+
+        // Logout without token is a safe 204
+        expect(
+            (await fetch(`${baseUrl}/api/logout`, {method: "POST"})).status,
+        ).toBe(204);
+
+        // Login with invalid JSON still fails with 401
+        const badJsonLogin = await fetch(`${baseUrl}/api/login`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: "{not-json",
+        });
+        expect(badJsonLogin.status).toBe(401);
+        clearLoginFailures("127.0.0.1");
+        clearLoginFailures("::ffff:127.0.0.1");
+        clearLoginFailures("::1");
+        clearLoginFailures("local");
+
+        const loginRes = await fetch(`${baseUrl}/api/login`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({password: "test-admin-password-123"}),
+        });
+        const {token} = (await loginRes.json()) as { token: string };
+
+        // Unauthorized guards on PATCH, POST photos, DELETE photo, DELETE item
+        expect(
+            (await fetch(`${baseUrl}/api/items/any-id`, {method: "PATCH"})).status,
+        ).toBe(401);
+        expect(
+            (await fetch(`${baseUrl}/api/items/any-id/photos`, {method: "POST"}))
+                .status,
+        ).toBe(401);
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items/any-id/photos/a.jpg`, {
+                    method: "DELETE",
+                })
+            ).status,
+        ).toBe(401);
+
+        // POST /api/items validation errors: missing fields, long title/location, >10 photos
+        const missingFd = new FormData();
+        missingFd.append("title", "   ");
+        missingFd.append("location", "Hall");
+        missingFd.append("description", "Desc");
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items`, {
+                    method: "POST",
+                    headers: {Authorization: `Bearer ${token}`},
+                    body: missingFd,
+                })
+            ).status,
+        ).toBe(400);
+
+        const longTitleFd = new FormData();
+        longTitleFd.append("title", "t".repeat(121));
+        longTitleFd.append("location", "Hall");
+        longTitleFd.append("description", "Desc");
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items`, {
+                    method: "POST",
+                    headers: {Authorization: `Bearer ${token}`},
+                    body: longTitleFd,
+                })
+            ).status,
+        ).toBe(400);
+
+        const jpgBytes = await makeTestImage("jpeg", 100, 80);
+        const overMaxFilesFd = new FormData();
+        overMaxFilesFd.append("title", "Too Many Photos");
+        overMaxFilesFd.append("location", "Hall");
+        overMaxFilesFd.append("description", "11 photos");
+        for (let i = 0; i < 11; i++) {
+            overMaxFilesFd.append(
+                "photos",
+                new File([jpgBytes], `p-${i}.jpg`, {type: "image/jpeg"}),
+            );
+        }
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items`, {
+                    method: "POST",
+                    headers: {Authorization: `Bearer ${token}`},
+                    body: overMaxFilesFd,
+                })
+            ).status,
+        ).toBe(400);
+
+        // Create a 0-photo item cleanly
+        const zeroPhotoFd = new FormData();
+        zeroPhotoFd.append("title", "No Photo Keys");
+        zeroPhotoFd.append("category", "Keys & Cards");
+        zeroPhotoFd.append("location", "Main Desk");
+        zeroPhotoFd.append("description", "Two keys on silver ring");
+        const zeroRes = await fetch(`${baseUrl}/api/items`, {
+            method: "POST",
+            headers: {Authorization: `Bearer ${token}`},
+            body: zeroPhotoFd,
+        });
+        expect(zeroRes.status).toBe(201);
+        const zeroItem = (await zeroRes.json()) as { id: string; images: string[] };
+        expect(zeroItem.images).toEqual([]);
+
+        // PATCH errors & partial updates
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items/bad!id`, {
+                    method: "PATCH",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({title: "X"}),
+                })
+            ).status,
+        ).toBe(400);
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items/missing-id-999`, {
+                    method: "PATCH",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({title: "X"}),
+                })
+            ).status,
+        ).toBe(404);
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items/${zeroItem.id}`, {
+                    method: "PATCH",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: "{bad-json",
+                })
+            ).status,
+        ).toBe(400);
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items/${zeroItem.id}`, {
+                    method: "PATCH",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({category: "BogusCategory"}),
+                })
+            ).status,
+        ).toBe(400);
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items/${zeroItem.id}`, {
+                    method: "PATCH",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({status: "Found"}),
+                })
+            ).status,
+        ).toBe(400);
+
+        // Partial PATCH preserves existing fields & idempotent Claimed keeps original claimed_at
+        const firstClaim = (await (
+            await fetch(`${baseUrl}/api/items/${zeroItem.id}`, {
+                method: "PATCH",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({status: "Claimed"}),
+            })
+        ).json()) as { claimed_at: string };
+        await new Promise((r) => setTimeout(r, 10));
+        const secondClaim = (await (
+            await fetch(`${baseUrl}/api/items/${zeroItem.id}`, {
+                method: "PATCH",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({title: "Renamed Keys", status: "Claimed"}),
+            })
+        ).json()) as { title: string; claimed_at: string; location: string };
+        expect(secondClaim.title).toBe("Renamed Keys");
+        expect(secondClaim.location).toBe("Main Desk");
+        expect(secondClaim.claimed_at).toBe(firstClaim.claimed_at);
+
+        // Append photos validation: empty batch -> 400, rollback on bad file, lazy thumb regeneration
+        const emptyAppendFd = new FormData();
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items/${zeroItem.id}/photos`, {
+                    method: "POST",
+                    headers: {Authorization: `Bearer ${token}`},
+                    body: emptyAppendFd,
+                })
+            ).status,
+        ).toBe(400);
+
+        const uploadsBefore = readdirSync(UPLOAD_DIR).sort();
+        const badAppendFd = new FormData();
+        badAppendFd.append(
+            "photos",
+            new File([jpgBytes], "ok.jpg", {type: "image/jpeg"}),
+        );
+        badAppendFd.append(
+            "photos",
+            new File(["corrupt"], "bad.jpg", {type: "image/jpeg"}),
+        );
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items/${zeroItem.id}/photos`, {
+                    method: "POST",
+                    headers: {Authorization: `Bearer ${token}`},
+                    body: badAppendFd,
+                })
+            ).status,
+        ).toBe(400);
+        expect(readdirSync(UPLOAD_DIR).sort()).toEqual(uploadsBefore);
+
+        // Append 10 photos to hit cap, then verify 11th is rejected
+        const tenFd = new FormData();
+        for (let i = 0; i < 10; i++) {
+            tenFd.append(
+                "photos",
+                new File([jpgBytes], `cap-${i}.jpg`, {type: "image/jpeg"}),
+            );
+        }
+        const tenRes = await fetch(`${baseUrl}/api/items/${zeroItem.id}/photos`, {
+            method: "POST",
+            headers: {Authorization: `Bearer ${token}`},
+            body: tenFd,
+        });
+        expect(tenRes.status).toBe(200);
+        const tenItem = (await tenRes.json()) as { images: string[] };
+        expect(tenItem.images.length).toBe(10);
+
+        const eleventhFd = new FormData();
+        eleventhFd.append(
+            "photos",
+            new File([jpgBytes], "extra.jpg", {type: "image/jpeg"}),
+        );
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items/${zeroItem.id}/photos`, {
+                    method: "POST",
+                    headers: {Authorization: `Bearer ${token}`},
+                    body: eleventhFd,
+                })
+            ).status,
+        ).toBe(400);
+
+        // Delete photo not on item -> 404
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items/${zeroItem.id}/photos/nope.jpg`, {
+                    method: "DELETE",
+                    headers: {Authorization: `Bearer ${token}`},
+                })
+            ).status,
+        ).toBe(404);
+
+        // Lazy thumbnail regeneration via HTTP GET /thumbs/:file
+        const firstPhoto = tenItem.images[0]!;
+        unlinkSync(join(THUMB_DIR, firstPhoto));
+        expect(await Bun.file(join(THUMB_DIR, firstPhoto)).exists()).toBe(false);
+        const regenRes = await fetch(`${baseUrl}/thumbs/${firstPhoto}`);
+        expect(regenRes.status).toBe(200);
+        expect(regenRes.headers.get("content-type")).toBe("image/jpeg");
+        expect(regenRes.headers.get("cache-control")).toContain("immutable");
+        expect(await Bun.file(join(THUMB_DIR, firstPhoto)).exists()).toBe(true);
+
+        // Clean up listing when CLAIM_DELETE_DELAY_HOURS=0
+        const prevDelay = process.env.CLAIM_DELETE_DELAY_HOURS;
+        process.env.CLAIM_DELETE_DELAY_HOURS = "0";
+        try {
+            expect(
+                (
+                    await fetch(`${baseUrl}/api/items/bad!id`, {
+                        method: "DELETE",
+                        headers: {Authorization: `Bearer ${token}`},
+                    })
+                ).status,
+            ).toBe(400);
+            expect(
+                (
+                    await fetch(`${baseUrl}/api/items/missing-id-999`, {
+                        method: "DELETE",
+                        headers: {Authorization: `Bearer ${token}`},
+                    })
+                ).status,
+            ).toBe(404);
+            expect(
+                (
+                    await fetch(`${baseUrl}/api/items/${zeroItem.id}`, {
+                        method: "DELETE",
+                        headers: {Authorization: `Bearer ${token}`},
+                    })
+                ).status,
+            ).toBe(204);
+        } finally {
+            if (prevDelay === undefined) delete process.env.CLAIM_DELETE_DELAY_HOURS;
+            else process.env.CLAIM_DELETE_DELAY_HOURS = prevDelay;
+        }
     });
 });

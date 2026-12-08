@@ -11,7 +11,10 @@ import {
 } from "../../src/server/db/mutations";
 import {getItemById, getStats, isImageReferenced, queryItems,} from "../../src/server/db/queries";
 
-function clearItemsTable() {
+/**
+ * Deletes all rows from the `items` table to isolate test cases.
+ */
+function clearItemsTable(): void {
     db.run("DELETE FROM items");
 }
 

@@ -2,18 +2,61 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
+/**
+ * Absolute path to the `public/` directory containing static client assets.
+ */
 const PUBLIC_DIR = join(import.meta.dir, "..", "..", "public");
+
+/**
+ * Raw contents of `public/scripts/theme.js`.
+ */
 const themeJs = readFileSync(join(PUBLIC_DIR, "scripts", "theme.js"), "utf8");
+
+/**
+ * Raw contents of `public/scripts/api.js`.
+ */
 const apiJs = readFileSync(join(PUBLIC_DIR, "scripts", "api.js"), "utf8");
+
+/**
+ * Raw contents of `public/scripts/carousel.js`.
+ */
 const carouselJs = readFileSync(join(PUBLIC_DIR, "scripts", "carousel.js"), "utf8");
+
+/**
+ * Raw contents of `public/scripts/uploader.js`.
+ */
 const uploaderJs = readFileSync(join(PUBLIC_DIR, "scripts", "uploader.js"), "utf8");
+
+/**
+ * Raw contents of `public/scripts/grid.js`.
+ */
 const gridJs = readFileSync(join(PUBLIC_DIR, "scripts", "grid.js"), "utf8");
+
+/**
+ * Raw contents of `public/scripts/detail.js`.
+ */
 const detailJs = readFileSync(join(PUBLIC_DIR, "scripts", "detail.js"), "utf8");
+
+/**
+ * Raw contents of `public/scripts/app.js`.
+ */
 const appJs = readFileSync(join(PUBLIC_DIR, "scripts", "app.js"), "utf8");
+
+/**
+ * Raw contents of `public/scripts/gallery.js`.
+ */
 const galleryJs = readFileSync(join(PUBLIC_DIR, "scripts", "gallery.js"), "utf8");
 
+/**
+ * Concatenated application scripts evaluated together inside the client harness.
+ */
 const clientScripts = [themeJs, apiJs, carouselJs, uploaderJs, gridJs, detailJs, appJs].join("\n");
 
+/**
+ * Creates an in-memory Web Storage mock (`getItem`, `setItem`, `removeItem`).
+ *
+ * @returns Storage-compatible mock object backed by a `Map`.
+ */
 function makeStorage() {
     const store = new Map<string, string>();
     return {
@@ -23,6 +66,12 @@ function makeStorage() {
     };
 }
 
+/**
+ * Creates a lightweight DOM element stub supporting attributes, classes, events, and tree traversal.
+ *
+ * @param tag - Element tag name (or `"#fragment"` for a document fragment stub).
+ * @returns Mutable DOM stub object.
+ */
 function makeStubEl(tag = "div") {
     const listeners = new Map<string, Array<(evt: any) => void>>();
     const classes = new Set<string>();
@@ -158,12 +207,23 @@ function makeStubEl(tag = "div") {
     return node;
 }
 
+/**
+ * Instantiates the frontend application and exported helpers inside a mocked DOM and storage harness.
+ *
+ * @param mockFetch - Mocked `fetch` implementation used by API requests.
+ * @param options - Optional overrides for reduced motion, URL location, and `IntersectionObserver`.
+ * @returns Harness exposing the view-model `vm`, exported helper functions, and mocked browser objects.
+ */
 function createHarness(
     mockFetch: (url: string, init?: RequestInit) => Promise<Response>,
     options: {
+        /** Simulate `prefers-reduced-motion: reduce`. */
         reducedMotion?: boolean;
+        /** Initial `window.location.href` string. */
         href?: string;
+        /** Initial `window.location.search` query string. */
         search?: string;
+        /** Optional `IntersectionObserver` constructor mock. */
         intersectionObserver?: any;
     } = {},
 ) {
@@ -209,12 +269,23 @@ function createHarness(
         getElementById: () => null,
     };
 
+    /**
+     * Mocked `URL` subclass returning deterministic `blob:edge-*` URLs.
+     */
     const mockUrl = class extends URL {
-        static override createObjectURL() {
+        /**
+         * Generates a mock object URL.
+         *
+         * @returns Mock `blob:` URL string.
+         */
+        static override createObjectURL(): string {
             return `blob:edge-${++seq}`;
         }
 
-        static override revokeObjectURL() {
+        /**
+         * No-op revocation stub.
+         */
+        static override revokeObjectURL(): void {
         }
     };
 
@@ -336,15 +407,29 @@ describe("client edge cases, helpers, error paths, and gallery controls", () => 
     test("gridMixin handles 0-photo cards, keyboard nav, reduced motion, AbortError, filters, and IntersectionObserver", async () => {
         let observedCallback: ((entries: Array<{ isIntersecting: boolean }>) => void) | null = null;
 
+        /**
+         * Mock `IntersectionObserver` capturing its callback for manual intersection triggers.
+         */
         class MockIO {
+            /**
+             * Creates a mock observer and stores the callback in `observedCallback`.
+             *
+             * @param cb - Intersection observer callback.
+             */
             constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) {
                 observedCallback = cb;
             }
 
-            observe() {
+            /**
+             * No-op `observe` stub.
+             */
+            observe(): void {
             }
 
-            disconnect() {
+            /**
+             * No-op `disconnect` stub.
+             */
+            disconnect(): void {
             }
         }
 
@@ -736,27 +821,55 @@ describe("client edge cases, helpers, error paths, and gallery controls", () => 
 
         // uploadFormData handles network error, abort, and HTTP error responses
         const prevXhr = (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest;
+        /**
+         * Builds a mock `XMLHttpRequest` class configured to trigger an error, abort, or HTTP 401 load event.
+         *
+         * @param mode - Failure mode simulated when `send()` is invoked.
+         * @returns Mock `XMLHttpRequest` constructor.
+         */
         const makeFailXhrClass = (mode: "error" | "abort" | "http401") =>
+            /**
+             * Mock `XMLHttpRequest` simulating failed or aborted uploads.
+             */
             class {
+                /** Registered lifecycle event listeners. */
                 listeners = new Map<string, () => void>();
+                /** Mock upload target. */
                 upload = {
                     addEventListener: () => {
                     },
                 };
+                /** Mock HTTP status code. */
                 status = 401;
+                /** Mock JSON error payload. */
                 responseText = JSON.stringify({error: "Unauthorized"});
 
-                open() {
+                /**
+                 * No-op `open` stub.
+                 */
+                open(): void {
                 }
 
-                setRequestHeader() {
+                /**
+                 * No-op `setRequestHeader` stub.
+                 */
+                setRequestHeader(): void {
                 }
 
-                addEventListener(type: string, fn: () => void) {
+                /**
+                 * Registers a request event listener.
+                 *
+                 * @param type - Event name.
+                 * @param fn - Event callback.
+                 */
+                addEventListener(type: string, fn: () => void): void {
                     this.listeners.set(type, fn);
                 }
 
-                send() {
+                /**
+                 * Dispatches the configured failure event.
+                 */
+                send(): void {
                     this.listeners.get(mode === "http401" ? "load" : mode)?.();
                 }
             };

@@ -20,16 +20,39 @@ mkdirSync(THUMB_DIR, {recursive: true});
 
 sharp.concurrency(Math.max(1, Math.floor(cpus().length / UPLOAD_CONCURRENCY)));
 
+/**
+ * Maximum input pixel count accepted by `sharp` to prevent decompression bombs.
+ */
 const MAX_INPUT_PIXELS = 64_000_000;
+
+/**
+ * Strict allowlist pattern for stored `.jpg` filenames (1–128 URL-safe characters).
+ */
 const SAFE_JPG_NAME = /^[a-zA-Z0-9_-]{1,128}\.jpg$/;
 
+/**
+ * In-flight thumbnail generation promises keyed by sanitized filename to deduplicate concurrent work.
+ */
 const pendingThumbs = new Map<string, Promise<string | null>>();
 
+/**
+ * Validates and trims an image filename against {@link SAFE_JPG_NAME}.
+ *
+ * @param name - Raw filename candidate.
+ * @returns The trimmed safe `.jpg` filename, or an empty string if invalid.
+ */
 export function sanitizeImageName(name: string): string {
     const trimmed = name.trim();
     return SAFE_JPG_NAME.test(trimmed) ? trimmed : "";
 }
 
+/**
+ * Resolves a sanitized filename inside `baseDir` while guarding against path traversal.
+ *
+ * @param baseDir - Absolute base storage directory.
+ * @param filename - Unsanitized filename candidate.
+ * @returns Resolved absolute path within `baseDir`, or `null` if invalid or outside `baseDir`.
+ */
 export function resolveSafeStoragePath(
     baseDir: string,
     filename: string,
@@ -40,9 +63,18 @@ export function resolveSafeStoragePath(
     return target.startsWith(baseDir + sep) ? target : null;
 }
 
+/**
+ * Resolves both full-image and thumbnail paths for a sanitized JPEG filename.
+ *
+ * @param filename - Unsanitized filename candidate.
+ * @returns Object containing `safeName`, `uploadPath`, and `thumbPath`, or `null` if unsafe.
+ */
 function resolveImagePaths(filename: string): {
+    /** Sanitized JPEG filename. */
     safeName: string;
+    /** Absolute path inside {@link UPLOAD_DIR}. */
     uploadPath: string;
+    /** Absolute path inside {@link THUMB_DIR}. */
     thumbPath: string;
 } | null {
     const safeName = sanitizeImageName(filename);
@@ -58,6 +90,12 @@ function resolveImagePaths(filename: string): {
     return {safeName, uploadPath, thumbPath};
 }
 
+/**
+ * Inspects leading magic bytes to verify JPEG, PNG, or WebP file signatures.
+ *
+ * @param bytes - Raw file byte buffer.
+ * @returns `true` if `bytes` begins with valid JPEG, PNG, or WebP magic bytes.
+ */
 export function hasValidImageMagic(bytes: Uint8Array): boolean {
     // JPEG: FF D8 FF
     if (
@@ -92,7 +130,18 @@ export function hasValidImageMagic(bytes: Uint8Array): boolean {
     );
 }
 
-// Sharp strips EXIF/GPS metadata by default unless withMetadata() is called
+/**
+ * Decodes, optionally auto-rotates, resizes, and encodes an input image to a metadata-free JPEG buffer.
+ *
+ * @remarks
+ * Sharp strips EXIF/GPS metadata by default unless `withMetadata()` is called.
+ *
+ * @param input - Raw encoded image bytes or source file path.
+ * @param maxDim - Maximum width and height in pixels (`fit: "inside"` without upscaling).
+ * @param quality - MozJPEG quality factor (`1..100`).
+ * @param autoRotate - Whether to apply EXIF orientation normalization before resizing.
+ * @returns Encoded JPEG buffer.
+ */
 function renderJpeg(
     input: Uint8Array | string,
     maxDim: number,
@@ -114,9 +163,25 @@ function renderJpeg(
         .toBuffer();
 }
 
+/**
+ * Encodes an already-decoded raw pixel buffer into a bounded JPEG buffer.
+ *
+ * @param data - Raw interleaved pixel buffer.
+ * @param info - Dimensions and channel count of `data`.
+ * @param maxDim - Maximum pixel dimension along either axis.
+ * @param quality - MozJPEG quality factor.
+ * @returns Encoded JPEG buffer.
+ */
 function encodeRawToJpeg(
     data: Buffer,
-    info: { width: number; height: number; channels: 1 | 2 | 3 | 4 },
+    info: {
+        /** Decoded pixel width. */
+        width: number;
+        /** Decoded pixel height. */
+        height: number;
+        /** Color channel count (`1..4`). */
+        channels: 1 | 2 | 3 | 4;
+    },
     maxDim: number,
     quality: number,
 ): Promise<Buffer> {
@@ -134,6 +199,19 @@ function encodeRawToJpeg(
     return pipeline.jpeg({quality, mozjpeg: true}).toBuffer();
 }
 
+/**
+ * Validates, normalizes, compresses, and persists an image buffer and its thumbnail to disk.
+ *
+ * @remarks
+ * Strips EXIF/GPS metadata, normalizes orientation and sRGB colorspace, removes alpha,
+ * and iteratively lowers quality/dimensions if the encoded JPEG exceeds {@link TARGET_MAX_BYTES}.
+ *
+ * @param rawBytes - Raw uploaded JPEG, PNG, or WebP bytes.
+ * @param filename - Optional safe `.jpg` target filename (defaults to a random UUID `.jpg`).
+ * @returns The sanitized `.jpg` filename written under {@link UPLOAD_DIR} and {@link THUMB_DIR}.
+ * @throws {@link Error}
+ * Thrown when magic bytes are invalid or `filename` fails sanitization.
+ */
 export async function saveImageBuffer(
     rawBytes: Uint8Array,
     filename = `${crypto.randomUUID()}.jpg`,
@@ -196,6 +274,14 @@ export async function saveImageBuffer(
     return paths.safeName;
 }
 
+/**
+ * Validates size limits on an uploaded `File` and persists its compressed JPEG and thumbnail.
+ *
+ * @param file - Multipart `File` object from a form upload.
+ * @returns The generated `.jpg` filename saved on disk.
+ * @throws {@link Error}
+ * Thrown if the file is empty, exceeds {@link MAX_UPLOAD_BYTES}, or fails validation.
+ */
 export async function saveCompressedImage(file: File): Promise<string> {
     if (file.size === 0) {
         throw new Error("Uploaded file is empty");
@@ -210,6 +296,12 @@ export async function saveCompressedImage(file: File): Promise<string> {
     return saveImageBuffer(rawBytes);
 }
 
+/**
+ * Ensures a thumbnail exists on disk for a stored upload, lazily generating and deduplicating work.
+ *
+ * @param filename - Unsanitized image filename requested from `/thumbs/:file`.
+ * @returns Absolute path to the JPEG thumbnail, or `null` if invalid, missing, or corrupt.
+ */
 export async function ensureThumbnail(
     filename: string,
 ): Promise<string | null> {
@@ -242,6 +334,11 @@ export async function ensureThumbnail(
     return task;
 }
 
+/**
+ * Deletes both the full-size image and its thumbnail from disk for a safe filename.
+ *
+ * @param filename - Stored image filename to remove; invalid names or missing files are ignored.
+ */
 export async function deleteStoredImage(filename: string): Promise<void> {
     const paths = resolveImagePaths(filename);
     if (!paths) return;

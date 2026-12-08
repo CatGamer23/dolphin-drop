@@ -8,6 +8,13 @@ import {
 } from "../auth";
 import {jsonError} from "../http";
 
+/**
+ * Handles `POST /api/login` by checking rate limits, verifying the admin password, and issuing a token.
+ *
+ * @param req - Incoming HTTP request with a JSON `{ password }` body.
+ * @param clientIp - Resolved client IP address used for rate limiting.
+ * @returns A `200` `{ token }` response, `401` on invalid credentials, or `429` with `Retry-After` when locked out.
+ */
 export async function handleLogin(
     req: Request,
     clientIp: string,
@@ -21,7 +28,10 @@ export async function handleLogin(
         );
     }
 
-    const body = (await req.json().catch(() => ({}))) as { password?: unknown };
+    const body = (await req.json().catch(() => ({}))) as {
+        /** Candidate administrator password supplied in the JSON request body. */
+        password?: unknown;
+    };
     const token = verifyAdminLogin(body?.password);
     if (!token) {
         recordLoginFailure(clientIp);
@@ -35,10 +45,22 @@ export async function handleLogin(
     return Response.json({token});
 }
 
+/**
+ * Handles `GET /api/session` by reporting whether the request's Bearer token is valid.
+ *
+ * @param req - Incoming HTTP request.
+ * @returns A JSON response containing `{ authenticated: boolean }`.
+ */
 export function handleSession(req: Request): Response {
     return Response.json({authenticated: isAdminRequest(req)});
 }
 
+/**
+ * Handles `POST /api/logout` by revoking the active Bearer session token if present.
+ *
+ * @param req - Incoming HTTP request.
+ * @returns An empty `204 No Content` response.
+ */
 export function handleLogout(req: Request): Response {
     revokeAdminSession(req);
     return new Response(null, {status: 204});

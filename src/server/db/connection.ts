@@ -2,56 +2,109 @@ import {Database} from "bun:sqlite";
 import {mkdirSync} from "node:fs";
 import {join} from "node:path";
 import {DATA_DIR} from "../config";
+import type {queryItems} from "./queries";
 
+/**
+ * Claim status of a lost-and-found listing.
+ */
 export type ItemStatus = "Unclaimed" | "Claimed";
 
+/**
+ * Hydrated lost-and-found listing record returned by the database and HTTP API.
+ */
 export interface ItemRecord {
+    /** Unique listing identifier (UUID or seed ID). */
     id: string;
+    /** Short item title. */
     title: string;
+    /** Category label for the item. */
     category: string;
+    /** Campus location where the item was found. */
     location: string;
+    /** Detailed item description and intake notes. */
     description: string;
+    /** Current claim state. */
     status: ItemStatus;
+    /** ISO-8601 timestamp when the item was marked claimed, or `null` if unclaimed. */
     claimed_at: string | null;
+    /** Ordered list of stored JPEG filenames associated with the listing. */
     images: string[];
+    /** ISO-8601 creation timestamp. */
     created_at: string;
 }
 
+/**
+ * Raw SQLite row shape from the `items` table before JSON deserialization.
+ */
 export interface ItemRow {
+    /** Unique listing identifier. */
     id: string;
+    /** Short item title. */
     title: string;
+    /** Category label for the item. */
     category: string;
+    /** Campus location where the item was found. */
     location: string;
+    /** Detailed item description. */
     description: string;
+    /** Current claim state. */
     status: ItemStatus;
+    /** ISO-8601 claimed timestamp, or `null`. */
     claimed_at: string | null;
+    /** JSON-encoded array of image filenames. */
     images_json: string;
+    /** ISO-8601 creation timestamp. */
     created_at: string;
 }
 
+/**
+ * Supported sort orders for listing queries.
+ */
 export type SortOrder = "newest" | "oldest" | "most_photos";
 
+/**
+ * Filter, sort, and pagination parameters accepted by {@link queryItems}.
+ */
 export interface QueryItemsParams {
+    /** Free-text search query matched against title, location, and description. */
     q?: string;
+    /** Exact category filter, or empty string for all categories. */
     category?: string;
+    /** Claim status filter, or empty string for all statuses. */
     status?: ItemStatus | "";
+    /** Sort order for matching results. */
     sort?: SortOrder;
+    /** One-based page index to retrieve. */
     page?: number;
+    /** Maximum records per page (clamped to `1..100`). */
     limit?: number;
 }
 
+/**
+ * Paginated query response returned by {@link queryItems}.
+ */
 export interface QueryItemsResult {
+    /** Listings on the requested page. */
     items: ItemRecord[];
+    /** Total number of listings matching the active filters. */
     total: number;
+    /** Effective clamped one-based page number. */
     page: number;
+    /** Effective clamped page size limit. */
     limit: number;
+    /** Total number of available pages (minimum `1`). */
     totalPages: number;
+    /** Whether additional pages exist beyond `page`. */
     hasMore: boolean;
+    /** Query execution duration in milliseconds. */
     queryMs: number;
 }
 
 mkdirSync(DATA_DIR, {recursive: true});
 
+/**
+ * Shared SQLite database handle configured with WAL mode and FTS5 trigram search.
+ */
 export const db = new Database(join(DATA_DIR, "lost_and_found.sqlite"));
 
 db.run("PRAGMA journal_mode = WAL");
@@ -75,7 +128,11 @@ db.run(`
     )
 `);
 
+/**
+ * Existing column metadata for the `items` table used to apply additive migrations.
+ */
 const itemCols = db.query("PRAGMA table_info(items)").all() as Array<{
+    /** Column name returned by `PRAGMA table_info`. */
     name: string;
 }>;
 if (!itemCols.some((c) => c.name === "claimed_at")) {
@@ -116,6 +173,9 @@ db.run(
     "CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at)",
 );
 
+/**
+ * Indicates whether the `items_fts` virtual table already existed prior to startup.
+ */
 const ftsExists = db
     .query(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'items_fts'",
@@ -161,6 +221,12 @@ if (!ftsExists) {
     db.run("INSERT INTO items_fts(items_fts) VALUES('rebuild')");
 }
 
+/**
+ * Runs SQLite `PRAGMA optimize` to refresh query planner statistics.
+ *
+ * @remarks
+ * Registered on `process.on("exit")` and ignores errors if the database handle is already closed.
+ */
 export function optimizeDatabase(): void {
     try {
         db.run("PRAGMA optimize");

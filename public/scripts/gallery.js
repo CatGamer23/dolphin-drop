@@ -1,11 +1,34 @@
+/**
+ * Creates the fullscreen photo gallery viewer controller used on `/gallery`.
+ *
+ * @returns {Record<string, any>} Gallery viewer state and lifecycle methods.
+ */
 function galleryViewer() {
     return {
+        /** Fallback page title prefix before `/api/config` loads. */
         baseTitle: "Dolphin Drop",
+        /**
+         * Loaded listing record whose photos are displayed.
+         * @type {ItemRecord | null}
+         */
         item: null,
+        /** Zero-based index of the currently displayed photo. */
         index: 0,
+        /**
+         * Active touch swipe tracking state (or `null` when no touch gesture is active).
+         */
         touch: null,
+        /**
+         * Cached DOM element references.
+         * @type {Record<string, any> | null}
+         */
         dom: null,
 
+        /**
+         * Initializes DOM bindings, system theme listener, event handlers, and loads the target item.
+         *
+         * @returns {Promise<void>}
+         */
         async init() {
             const byId = (id) => document.getElementById(id);
             this.dom = {
@@ -61,6 +84,11 @@ function galleryViewer() {
             }
         },
 
+        /**
+         * Attaches click, touch swipe, and keyboard navigation listeners for the gallery viewer.
+         *
+         * @returns {void}
+         */
         bindEvents() {
             const d = this.dom;
             d.backBtn?.addEventListener("click", () => this.closeTab());
@@ -153,6 +181,11 @@ function galleryViewer() {
             });
         },
 
+        /**
+         * Attempts to close the gallery tab, falling back to browser history or navigating back to the listing.
+         *
+         * @returns {void}
+         */
         closeTab() {
             window.close();
             const backHref = this.item?.id
@@ -169,6 +202,12 @@ function galleryViewer() {
             }, 80);
         },
 
+        /**
+         * Displays the gallery error state with a message and hides the viewer stage.
+         *
+         * @param {string} message - User-facing error text.
+         * @returns {void}
+         */
         showError(message) {
             const d = this.dom;
             document.title = this.baseTitle;
@@ -177,6 +216,11 @@ function galleryViewer() {
             d.viewer.hidden = true;
         },
 
+        /**
+         * Renders full-size image slides and navigation dots for the loaded listing.
+         *
+         * @returns {void}
+         */
         render() {
             const d = this.dom;
             const item = this.item;
@@ -227,6 +271,12 @@ function galleryViewer() {
             this.syncActive(false);
         },
 
+        /**
+         * Clamps and activates a specific slide index with transition animation.
+         *
+         * @param {number} idx - Target zero-based slide index.
+         * @returns {void}
+         */
         setIndex(idx) {
             const len = this.item?.images?.length ?? 0;
             if (!len) return;
@@ -234,12 +284,24 @@ function galleryViewer() {
             this.syncActive(true);
         },
 
+        /**
+         * Steps the active slide by `delta` with wrap-around.
+         *
+         * @param {number} delta - Step offset (`-1` or `1`).
+         * @returns {void}
+         */
         step(delta) {
             const len = this.item?.images?.length ?? 0;
             if (!len) return;
             this.setIndex(stepIndex(this.index, len, delta));
         },
 
+        /**
+         * Updates the carousel track transform, active dot indicator, and URL `photo` parameter.
+         *
+         * @param {boolean} animate - Whether to animate the slide transition.
+         * @returns {void}
+         */
         syncActive(animate) {
             const d = this.dom;
             applyCarouselTrackIndex(d.track, this.index, animate);

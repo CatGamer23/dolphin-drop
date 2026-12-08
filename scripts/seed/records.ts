@@ -1,8 +1,15 @@
 import {type Category, DEFAULT_CATEGORIES} from "../../src/server/config";
 import type {ItemRecord} from "../../src/server/db/connection";
 import {ITEM_TEMPLATES, LOCATIONS} from "./data";
-import type {PhotoPoolResult} from "./photos";
+import type {buildPhotoPool, PhotoPoolResult} from "./photos";
 
+/**
+ * Generates deterministic synthetic {@link ItemRecord} entries distributed across categories, locations, and photos.
+ *
+ * @param itemCount - Total number of seed listing records to build.
+ * @param pool - Available seed image pool produced by {@link buildPhotoPool}.
+ * @returns Array of `itemCount` synthetic listing records ready for bulk insertion.
+ */
 export function buildSeedRecords(
     itemCount: number,
     pool: PhotoPoolResult,

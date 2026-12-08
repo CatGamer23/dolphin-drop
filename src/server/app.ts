@@ -15,6 +15,14 @@ import {
     handleUpdateItem,
 } from "./routes/items";
 
+/**
+ * Dispatches HTTP `GET` requests across public assets, stored photos, thumbnails, and API endpoints.
+ *
+ * @param req - Incoming HTTP `GET` request.
+ * @param pathname - Normalized URL pathname.
+ * @param url - Parsed request URL.
+ * @returns Matched HTTP {@link Response}, or a `404` response if no route matched.
+ */
 async function routeGet(
     req: Request,
     pathname: string,
@@ -52,6 +60,14 @@ async function routeGet(
     return new Response("Not found", {status: 404});
 }
 
+/**
+ * Dispatches HTTP `POST` requests to authentication and listing creation/photo endpoints.
+ *
+ * @param req - Incoming HTTP `POST` request.
+ * @param pathname - Normalized URL pathname.
+ * @param server - Running Bun server instance used to inspect peer IP addresses.
+ * @returns Matched handler response (or promise), or `null` when no `POST` route matches.
+ */
 function routePost(
     req: Request,
     pathname: string,
@@ -74,6 +90,13 @@ function routePost(
     return null;
 }
 
+/**
+ * Dispatches HTTP `DELETE` requests to photo removal and listing deletion handlers.
+ *
+ * @param req - Incoming HTTP `DELETE` request.
+ * @param pathname - Normalized URL pathname.
+ * @returns Promise resolving to the handler {@link Response}, or `null` when no `DELETE` route matches.
+ */
 function routeDelete(req: Request, pathname: string): Promise<Response> | null {
     const deletePhotoMatch = pathname.match(
         /^\/api\/items\/([^/]+)\/photos\/([^/]+)$/,
@@ -93,6 +116,13 @@ function routeDelete(req: Request, pathname: string): Promise<Response> | null {
     return null;
 }
 
+/**
+ * Routes an incoming HTTP request by method and pathname, returning a `404` response for unmatched routes.
+ *
+ * @param req - Incoming HTTP request.
+ * @param server - Running Bun server instance.
+ * @returns Promise resolving to the un-wrapped handler {@link Response}.
+ */
 async function routeRequest(
     req: Request,
     server: Bun.Server<unknown>,
@@ -116,6 +146,12 @@ async function routeRequest(
     return new Response("Not found", {status: 404});
 }
 
+/**
+ * Starts the Dolphin Drop `Bun.serve` HTTP server with gzip compression and strict security headers.
+ *
+ * @param port - TCP port to listen on (defaults to {@link PORT}, pass `0` for an ephemeral port).
+ * @returns The active `Bun.Server` instance.
+ */
 export function startServer(port: number = PORT): Bun.Server<undefined> {
     return Bun.serve({
         port,

@@ -6,9 +6,10 @@ import {
     getPublicConfig,
     MAX_FILES_PER_ITEM,
     PAGE_SIZE,
+    type PublicConfig,
     UPLOAD_CONCURRENCY,
 } from "../config";
-import type {ItemRecord, ItemStatus, SortOrder} from "../db/connection";
+import type {ItemRecord, ItemStatus, QueryItemsResult, SortOrder} from "../db/connection";
 import {
     deleteItemAtomic,
     insertItem,
@@ -17,12 +18,21 @@ import {
     updateItemById,
     updateItemImages,
 } from "../db/mutations";
-import {getItemById, getStats, queryItems} from "../db/queries";
+import {getItemById, getStats, type ItemStats, queryItems} from "../db/queries";
 import {jsonError} from "../http";
 import {deleteStoredImage, sanitizeImageName, saveCompressedImage,} from "../images";
 
+/**
+ * Allowed pattern for listing IDs in API route parameters (`1..64` URL-safe characters).
+ */
 const SAFE_ITEM_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 
+/**
+ * Extracts non-empty uploaded `File` entries from the `"photos"` field of a multipart form.
+ *
+ * @param form - Parsed `FormData` payload.
+ * @returns Array of non-empty `File` objects.
+ */
 function extractUploadedPhotos(form: FormData): File[] {
     return form
         .getAll("photos")
@@ -31,6 +41,14 @@ function extractUploadedPhotos(form: FormData): File[] {
         );
 }
 
+/**
+ * Compresses and saves a batch of uploaded photos concurrently, rolling back saved files if any fails.
+ *
+ * @param files - Non-empty uploaded image files to process.
+ * @returns Ordered array of generated JPEG filenames.
+ * @throws {@link Error}
+ * Re-throws the first compression or validation error after deleting any already-written files.
+ */
 async function processPhotoBatch(files: File[]): Promise<string[]> {
     const saved: string[] = [];
     try {
@@ -45,6 +63,12 @@ async function processPhotoBatch(files: File[]): Promise<string[]> {
     }
 }
 
+/**
+ * Validates a listing ID and fetches the corresponding {@link ItemRecord}, returning an error response otherwise.
+ *
+ * @param id - Raw listing ID from the URL path.
+ * @returns The matching {@link ItemRecord}, or a `400`/`404` JSON error {@link Response}.
+ */
 function findItemOrError(id: string): ItemRecord | Response {
     if (!SAFE_ITEM_ID.test(id)) {
         return jsonError("Invalid item ID", 400);
@@ -56,9 +80,18 @@ function findItemOrError(id: string): ItemRecord | Response {
     return existing;
 }
 
+/**
+ * Validates required presence and maximum character lengths for listing text fields.
+ *
+ * @param fields - Trimmed `title`, `location`, and `description` values.
+ * @returns A `400` JSON error {@link Response} when invalid, or `null` when valid.
+ */
 function validateItemTextFields(fields: {
+    /** Trimmed listing title. */
     title: string;
+    /** Trimmed campus location string. */
     location: string;
+    /** Trimmed item description text. */
     description: string;
 }): Response | null {
     if (!fields.title || !fields.location || !fields.description) {
@@ -77,6 +110,12 @@ function validateItemTextFields(fields: {
     return null;
 }
 
+/**
+ * Formats a remaining wait duration in milliseconds into a compact human-readable string.
+ *
+ * @param ms - Remaining wait time in milliseconds.
+ * @returns Formatted duration such as `"45m"`, `"3h 15m"`, or `"1d 2h"`.
+ */
 function formatRemainingWait(ms: number): string {
     const totalMinutes = Math.max(1, Math.ceil(ms / 60_000));
     const hours = Math.floor(totalMinutes / 60);
@@ -92,11 +131,26 @@ function formatRemainingWait(ms: number): string {
     return `${minutes}m`;
 }
 
+/**
+ * Reads and trims a string field from `FormData`, falling back when absent or non-string.
+ *
+ * @param form - Parsed `FormData` payload.
+ * @param key - Field name to extract.
+ * @param fallback - Value returned when the field is missing or not a string.
+ * @returns Trimmed string value or `fallback`.
+ */
 function getFormText(form: FormData, key: string, fallback = ""): string {
     const value = form.get(key);
     return typeof value === "string" ? value.trim() : fallback;
 }
 
+/**
+ * Validates and merges a partial `PATCH` JSON body against an existing {@link ItemRecord}.
+ *
+ * @param body - Parsed JSON request payload.
+ * @param existing - Current persisted listing record.
+ * @returns Validated {@link ItemUpdateFields}, or a `400` JSON error {@link Response}.
+ */
 function parseItemUpdatePayload(
     body: Record<string, unknown>,
     existing: ItemRecord,
@@ -155,14 +209,30 @@ function parseItemUpdatePayload(
     };
 }
 
+/**
+ * Handles `GET /api/config` by returning the public runtime configuration JSON.
+ *
+ * @returns A JSON {@link Response} containing {@link PublicConfig}.
+ */
 export function handleGetConfig(): Response {
     return Response.json(getPublicConfig());
 }
 
+/**
+ * Handles `GET /api/stats` by returning aggregate listing and photo counts.
+ *
+ * @returns A JSON {@link Response} containing {@link ItemStats}.
+ */
 export function handleGetStats(): Response {
     return Response.json(getStats());
 }
 
+/**
+ * Handles `GET /api/items` by querying paginated, filtered, and sorted listings.
+ *
+ * @param url - Parsed request URL carrying `q`, `category`, `status`, `sort`, `page`, and `limit` query params.
+ * @returns A JSON {@link Response} containing {@link QueryItemsResult}.
+ */
 export function handleGetItems(url: URL): Response {
     const q = (url.searchParams.get("q") ?? "").slice(0, 120);
     const rawCat = url.searchParams.get("category") ?? "";
@@ -178,12 +248,24 @@ export function handleGetItems(url: URL): Response {
     return Response.json(queryItems({q, category, status, sort, page, limit}));
 }
 
+/**
+ * Handles `GET /api/items/:id` by returning a single listing record.
+ *
+ * @param id - Listing identifier from the route path.
+ * @returns A JSON {@link Response} with the {@link ItemRecord}, or `400`/`404` on error.
+ */
 export function handleGetItem(id: string): Response {
     const existing = findItemOrError(id);
     if (existing instanceof Response) return existing;
     return Response.json(existing);
 }
 
+/**
+ * Handles `POST /api/items` (admin only) to create a new listing with optional uploaded photos.
+ *
+ * @param req - Authenticated `multipart/form-data` HTTP request.
+ * @returns A `201` JSON {@link Response} with the created {@link ItemRecord}, or `400`/`401` on error.
+ */
 export async function handleCreateItem(req: Request): Promise<Response> {
     if (!isAdminRequest(req)) {
         return jsonError("Unauthorized", 401);
@@ -232,6 +314,13 @@ export async function handleCreateItem(req: Request): Promise<Response> {
     }
 }
 
+/**
+ * Handles `PATCH /api/items/:id` (admin only) to update listing metadata or claim status.
+ *
+ * @param req - Authenticated HTTP request with a JSON update payload.
+ * @param id - Listing identifier from the route path.
+ * @returns A JSON {@link Response} containing the updated {@link ItemRecord}, or an error response.
+ */
 export async function handleUpdateItem(
     req: Request,
     id: string,
@@ -258,6 +347,13 @@ export async function handleUpdateItem(
     return Response.json({...existing, ...parsed});
 }
 
+/**
+ * Handles `POST /api/items/:id/photos` (admin only) to append photos to an existing listing.
+ *
+ * @param req - Authenticated `multipart/form-data` HTTP request with `"photos"` files.
+ * @param id - Listing identifier from the route path.
+ * @returns A JSON {@link Response} containing the updated {@link ItemRecord}, or an error response.
+ */
 export async function handleAddItemPhotos(
     req: Request,
     id: string,
@@ -301,6 +397,14 @@ export async function handleAddItemPhotos(
     }
 }
 
+/**
+ * Handles `DELETE /api/items/:id/photos/:file` (admin only) to detach a photo and delete unreferenced files.
+ *
+ * @param req - Authenticated HTTP request.
+ * @param id - Listing identifier from the route path.
+ * @param rawFilename - Decoded photo filename segment from the route path.
+ * @returns A JSON {@link Response} with the updated {@link ItemRecord}, or `400`/`401`/`404` on error.
+ */
 export async function handleDeleteItemPhoto(
     req: Request,
     id: string,
@@ -324,6 +428,13 @@ export async function handleDeleteItemPhoto(
     return Response.json({...existing, images: updatedImages});
 }
 
+/**
+ * Handles `DELETE /api/items/:id` (admin only) to permanently remove a claimed listing after the delay window.
+ *
+ * @param req - Authenticated HTTP request.
+ * @param id - Listing identifier from the route path.
+ * @returns A `204` empty response on deletion, or `400`/`401`/`404`/`409` on validation or delay failure.
+ */
 export async function handleDeleteItem(
     req: Request,
     id: string,

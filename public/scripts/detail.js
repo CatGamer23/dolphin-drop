@@ -1,6 +1,9 @@
 /**
- * @param {any} sheet
- * @param {number} targetTop
+ * Immediately scrolls a modal sheet container to `targetTop` without smooth scrolling.
+ *
+ * @param {any} sheet - Scrollable modal sheet element.
+ * @param {number} targetTop - Target `scrollTop` offset in pixels.
+ * @returns {void}
  */
 function scrollSheetToImmediate(sheet, targetTop) {
     if (!sheet) return;
@@ -11,8 +14,18 @@ function scrollSheetToImmediate(sheet, targetTop) {
     }
 }
 
+/**
+ * Creates the detail inspection modal, inline edit form, delete confirmation, and deep-link mixin.
+ *
+ * @returns {Record<string, any>} Mixin object merged into {@link dolphinDrop}.
+ */
 function detailMixin() {
     return {
+        /**
+         * Populates the detail inspection modal with the active `selectedItem` details, slides, and thumbnails.
+         *
+         * @returns {void}
+         */
         renderDetailModal() {
             if (!this.dom || !this.selectedItem) return;
             const d = this.dom;
@@ -114,6 +127,12 @@ function detailMixin() {
             this.syncDetailAdminUi();
         },
 
+        /**
+         * Updates the detail modal carousel position, photo counter, gallery link, and active thumbnail.
+         *
+         * @param {boolean} [animate=true] - Whether to animate the slide track transition.
+         * @returns {void}
+         */
         syncModalPhoto(animate = true) {
             if (!this.dom || !this.selectedItem) return;
             const d = this.dom;
@@ -140,6 +159,11 @@ function detailMixin() {
             });
         },
 
+        /**
+         * Updates the admin append-photos UI counter and disabled state inside the detail modal.
+         *
+         * @returns {void}
+         */
         syncDetailAppendUi() {
             if (!this.dom || !this.selectedItem) return;
             const d = this.dom;
@@ -156,6 +180,12 @@ function detailMixin() {
             }
         },
 
+        /**
+         * Computes whether a listing is eligible for permanent deletion based on claim status and delay timer.
+         *
+         * @param {ItemRecord | null | undefined} item - Listing record to inspect.
+         * @returns {{ canDelete: boolean, buttonText: string, remainingMs: number }} Deletion availability state.
+         */
         getDeleteAvailability(item) {
             if (!item || item.status !== "Claimed" || !item.claimed_at) {
                 return {
@@ -180,6 +210,13 @@ function detailMixin() {
             };
         },
 
+        /**
+         * Applies a horizontal/vertical FLIP translation animation from `firstRect` to `el`'s current position.
+         *
+         * @param {Element | null | undefined} el - Target element to animate.
+         * @param {DOMRect | null | undefined} firstRect - Element bounding rect captured before layout change.
+         * @returns {void}
+         */
         flipShift(el, firstRect) {
             if (!el?.animate || !firstRect || prefersReducedMotion()) return;
             const lastRect = el.getBoundingClientRect?.();
@@ -197,6 +234,11 @@ function detailMixin() {
             }
         },
 
+        /**
+         * Synchronizes admin edit, claim toggle, and delete confirmation controls in the detail modal.
+         *
+         * @returns {void}
+         */
         syncDetailAdminUi() {
             if (!this.dom || !this.selectedItem) return;
             const d = this.dom;
@@ -272,6 +314,11 @@ function detailMixin() {
             }
         },
 
+        /**
+         * Toggles between detail view mode and inline edit mode for the selected listing.
+         *
+         * @returns {void}
+         */
         toggleItemEdit() {
             if (!this.token || !this.selectedItem) return;
             if (this.isEditingItem) {
@@ -281,6 +328,11 @@ function detailMixin() {
             }
         },
 
+        /**
+         * Cancels pending edit animation frames and clears temporary inline styles on the edit form.
+         *
+         * @returns {void}
+         */
         resetEditFormInlineStyles() {
             if (this.editExpandRaf && typeof cancelAnimationFrame === "function") {
                 cancelAnimationFrame(this.editExpandRaf);
@@ -298,6 +350,11 @@ function detailMixin() {
             }
         },
 
+        /**
+         * Transitions the detail modal into inline edit mode, populating inputs and expanding smoothly.
+         *
+         * @returns {void}
+         */
         openItemEdit() {
             if (!this.dom || !this.selectedItem) return;
             const d = this.dom;
@@ -394,6 +451,11 @@ function detailMixin() {
             });
         },
 
+        /**
+         * Calculates the ideal `scrollTop` offset for `detailSheet` to keep the edit form and footer visible.
+         *
+         * @returns {number | null} Target `scrollTop` offset in pixels, or `null` if no scroll is needed.
+         */
         computeEditTargetScrollTop() {
             const d = this.dom;
             if (
@@ -433,6 +495,14 @@ function detailMixin() {
             return null;
         },
 
+        /**
+         * Smoothly animates `sheet.scrollTop` to `targetTop` using `requestAnimationFrame`.
+         *
+         * @param {any} sheet - Scrollable detail modal sheet.
+         * @param {number} targetTop - Target `scrollTop` offset in pixels.
+         * @param {number} [duration=420] - Scroll animation duration in milliseconds.
+         * @returns {void}
+         */
         smoothScrollSheet(sheet, targetTop, duration = 420) {
             if (!sheet) return;
             const startTop = sheet.scrollTop ?? 0;
@@ -465,6 +535,12 @@ function detailMixin() {
             this.editScrollRaf = requestAnimationFrame(step);
         },
 
+        /**
+         * Scrolls the detail modal sheet so the inline edit form and actions are comfortably in view.
+         *
+         * @param {boolean} [reduceMotion=prefersReducedMotion()] - Whether to jump immediately without animation.
+         * @returns {void}
+         */
         scrollEditIntoView(reduceMotion = prefersReducedMotion()) {
             const d = this.dom;
             if (!d?.detailEditForm) return;
@@ -483,6 +559,12 @@ function detailMixin() {
             });
         },
 
+        /**
+         * Exits inline edit mode and optionally restores keyboard focus to the edit button.
+         *
+         * @param {boolean} [restoreFocus=true] - Whether to focus the edit toggle button after canceling.
+         * @returns {void}
+         */
         cancelItemEdit(restoreFocus = true) {
             if (!this.isEditingItem) return;
             const d = this.dom;
@@ -524,6 +606,11 @@ function detailMixin() {
             }
         },
 
+        /**
+         * Reveals the inline two-step delete confirmation prompt with optional transition animation.
+         *
+         * @returns {void}
+         */
         beginDeleteConfirm() {
             if (!this.selectedItem || !this.token) return;
             const availability = this.getDeleteAvailability(this.selectedItem);
@@ -562,6 +649,11 @@ function detailMixin() {
             this.$nextTick(() => this.focusElement(d?.detailDeleteCancelBtn));
         },
 
+        /**
+         * Hides the inline delete confirmation prompt and restores focus to the delete button.
+         *
+         * @returns {void}
+         */
         cancelDeleteConfirm() {
             if (!this.confirmingDelete) return;
             const d = this.dom;
@@ -597,6 +689,12 @@ function detailMixin() {
             this.$nextTick(() => this.focusElement(btn));
         },
 
+        /**
+         * Synchronizes the browser URL `?item=` query parameter with the currently open listing ID.
+         *
+         * @param {string | null} itemId - Open listing ID, or `null` to clear the query parameter.
+         * @returns {void}
+         */
         syncUrlForSelectedItem(itemId) {
             const loc = /** @type {Location | undefined} */ (window?.location);
             const href = loc?.href;
@@ -615,6 +713,11 @@ function detailMixin() {
             }
         },
 
+        /**
+         * Checks the initial URL for an `?item=` parameter and opens the deep-linked listing modal.
+         *
+         * @returns {Promise<void>}
+         */
         async openDeepLinkedItem() {
             const loc = /** @type {Location | undefined} */ (window?.location);
             const search = loc?.search;
@@ -638,6 +741,11 @@ function detailMixin() {
             }
         },
 
+        /**
+         * Resets the Copy Link button label and copied indicator state.
+         *
+         * @returns {void}
+         */
         resetCopyLinkUi() {
             clearTimeout(this.copyLinkTimer);
             if (this.dom?.detailCopyLinkBtn) {
@@ -648,6 +756,11 @@ function detailMixin() {
             }
         },
 
+        /**
+         * Copies a deep link to the selected listing (`?item=<id>`) to the clipboard and shows feedback.
+         *
+         * @returns {Promise<void>}
+         */
         async copySelectedItemLink() {
             if (!this.selectedItem) return;
             const loc = /** @type {Location | undefined} */ (window?.location);
@@ -688,6 +801,13 @@ function detailMixin() {
             }, 1800);
         },
 
+        /**
+         * Opens the detail inspection modal for `item`, animating from its card if available.
+         *
+         * @param {ItemRecord} item - Listing record to inspect.
+         * @param {Event} [event] - Optional triggering click or keyboard event.
+         * @returns {void}
+         */
         openItem(item, event) {
             clearTimeout(this.modalCloseTimer);
             clearTimeout(this.deleteUnlockTimer);
@@ -724,6 +844,11 @@ function detailMixin() {
             });
         },
 
+        /**
+         * Closes the detail inspection modal with transition animation and restores focus.
+         *
+         * @returns {void}
+         */
         closeItem() {
             if (!this.modalOpen) return;
             clearTimeout(this.modalCloseTimer);

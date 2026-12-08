@@ -3,7 +3,14 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import sharp from "sharp";
 
+/**
+ * Pre-existing `DOLPHIN_DATA_DIR` environment override inspected during test initialization.
+ */
 const existingDir = process.env.DOLPHIN_DATA_DIR;
+
+/**
+ * Isolated ephemeral temporary directory used for SQLite and upload storage during `bun test`.
+ */
 export const TEST_DATA_DIR =
     existingDir && existingDir.includes("dolphin-drop-test-")
         ? existingDir
@@ -14,6 +21,9 @@ process.env.ADMIN_PASSWORD = "test-admin-password-123";
 process.env.CLAIM_DELETE_DELAY_HOURS = "24";
 process.env.TRUST_PROXY = "false";
 
+/**
+ * Guards against registering duplicate exit cleanup handlers across test module imports.
+ */
 let cleanupRegistered = false;
 if (!cleanupRegistered) {
     cleanupRegistered = true;
@@ -26,6 +36,15 @@ if (!cleanupRegistered) {
     });
 }
 
+/**
+ * Generates a synthetic solid-color JPEG, PNG, or WebP byte buffer for image and API tests.
+ *
+ * @param format - Output image encoding format.
+ * @param width - Image width in pixels.
+ * @param height - Image height in pixels.
+ * @param color - RGB fill color components.
+ * @returns Raw encoded image bytes.
+ */
 export async function makeTestImage(
     format: "jpeg" | "png" | "webp",
     width = 120,

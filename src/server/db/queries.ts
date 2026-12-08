@@ -9,9 +9,18 @@ import {
     type SortOrder,
 } from "./connection";
 
+/**
+ * Parameterized SQL `LIKE` predicate matching a search term across title, location, and description.
+ */
 const LIKE_CONDITION =
     "(items.title LIKE ? ESCAPE '\\' OR items.location LIKE ? ESCAPE '\\' OR items.description LIKE ? ESCAPE '\\')";
 
+/**
+ * Parses a JSON-encoded image filename array from SQLite into a string list.
+ *
+ * @param raw - Raw `images_json` column value.
+ * @returns An array of string filenames, or an empty array when invalid or non-array.
+ */
 function parseImagesJson(raw: string): string[] {
     if (!raw || raw === "[]") return [];
     try {
@@ -24,6 +33,12 @@ function parseImagesJson(raw: string): string[] {
     }
 }
 
+/**
+ * Converts a raw SQLite {@link ItemRow} into a hydrated {@link ItemRecord}.
+ *
+ * @param row - Database row from the `items` table.
+ * @returns The hydrated listing record with parsed `images` array.
+ */
 function toRecord(row: ItemRow): ItemRecord {
     return {
         id: row.id,
@@ -38,6 +53,13 @@ function toRecord(row: ItemRow): ItemRecord {
     };
 }
 
+/**
+ * Appends an escaped `LIKE` filter clause and its three bindings for a short search term.
+ *
+ * @param term - Raw search term (typically 1–2 characters) to match as a substring.
+ * @param conditions - Mutable list of SQL `WHERE` conditions to append to.
+ * @param bindings - Mutable list of SQL parameter bindings to append to.
+ */
 function pushLikeTerm(
     term: string,
     conditions: string[],
@@ -48,6 +70,18 @@ function pushLikeTerm(
     bindings.push(pattern, pattern, pattern);
 }
 
+/**
+ * Builds SQL `FROM` and search filter predicates using FTS5 trigram matching and `LIKE` fallbacks.
+ *
+ * @remarks
+ * Terms of 3 or more characters are combined into an FTS5 `MATCH` expression joined with `AND`,
+ * while 1–2 character queries or tokens fall back to escaped `LIKE` clauses.
+ *
+ * @param q - Trimmed search query string.
+ * @param conditions - Mutable list of SQL `WHERE` conditions to append to.
+ * @param bindings - Mutable list of SQL parameter bindings to append to.
+ * @returns The SQL `FROM` clause (`"FROM items"` or an `INNER JOIN` with `items_fts`).
+ */
 function buildSearchFilters(
     q: string,
     conditions: string[],
@@ -87,6 +121,12 @@ function buildSearchFilters(
     return fromClause;
 }
 
+/**
+ * Queries listings from SQLite with optional full-text search, filters, sorting, and pagination.
+ *
+ * @param params - Query filter, sort, and pagination options.
+ * @returns A {@link QueryItemsResult} containing the matching page of items and timing metadata.
+ */
 export function queryItems(params: QueryItemsParams = {}): QueryItemsResult {
     const start = performance.now();
     const q = (params.q ?? "").trim();
@@ -132,7 +172,10 @@ export function queryItems(params: QueryItemsParams = {}): QueryItemsResult {
     } else {
         const countRow = db
             .query(`SELECT COUNT(*) AS count ${fromClause} ${whereClause}`)
-            .get(...bindings) as { count: number } | null;
+            .get(...bindings) as {
+            /** Total matching row count. */
+            count: number;
+        } | null;
         total = countRow?.count ?? 0;
     }
     const totalPages = Math.max(1, Math.ceil(total / limit));
@@ -157,21 +200,58 @@ export function queryItems(params: QueryItemsParams = {}): QueryItemsResult {
     };
 }
 
+/**
+ * Aggregate listing and photo counts returned by {@link getStats}.
+ */
 export interface ItemStats {
+    /** Total number of stored listings. */
     totalItems: number;
+    /** Sum of image counts across all listings. */
     totalPhotos: number;
+    /** Number of listings marked `"Claimed"`. */
     claimedItems: number;
+    /** Number of listings currently `"Unclaimed"`. */
     unclaimedItems: number;
+    /** Map of category names to listing counts. */
     categories: Record<string, number>;
 }
 
+/**
+ * Prepared statement reading SQLite's connection write counter for stats cache validation.
+ */
 const totalChangesStmt = db.query("SELECT total_changes() AS changes");
-const dataVersionStmt = db.query("PRAGMA data_version");
-let cachedStats: { changes: number; version: number; value: ItemStats } | null = null;
 
+/**
+ * Prepared statement reading SQLite's `data_version` pragma for cross-connection invalidation.
+ */
+const dataVersionStmt = db.query("PRAGMA data_version");
+
+/**
+ * In-memory cache holding the latest computed {@link ItemStats} and SQLite change counters.
+ */
+let cachedStats: {
+    /** SQLite `total_changes()` counter at cache write time. */
+    changes: number;
+    /** SQLite `PRAGMA data_version` counter at cache write time. */
+    version: number;
+    /** Cached aggregate statistics snapshot. */
+    value: ItemStats;
+} | null = null;
+
+/**
+ * Computes aggregate listing statistics, cached against SQLite write and data-version counters.
+ *
+ * @returns A cloned {@link ItemStats} snapshot safe for callers to mutate.
+ */
 export function getStats(): ItemStats {
-    const changesRow = totalChangesStmt.get() as { changes: number } | null;
-    const versionRow = dataVersionStmt.get() as { data_version: number } | null;
+    const changesRow = totalChangesStmt.get() as {
+        /** Cumulative connection change count. */
+        changes: number;
+    } | null;
+    const versionRow = dataVersionStmt.get() as {
+        /** SQLite database file data version. */
+        data_version: number;
+    } | null;
     const changes = changesRow?.changes ?? 0;
     const version = versionRow?.data_version ?? 0;
 
@@ -194,13 +274,25 @@ export function getStats(): ItemStats {
                     COALESCE(SUM(CASE WHEN status = 'Claimed' THEN 1 ELSE 0 END), 0) AS claimedItems
              FROM items`,
         )
-        .get() as { totalItems: number; totalPhotos: number; claimedItems: number } | null;
+        .get() as {
+        /** Total rows in `items`. */
+        totalItems: number;
+        /** Sum of `image_count` across all items. */
+        totalPhotos: number;
+        /** Count of items with `status = 'Claimed'`. */
+        claimedItems: number;
+    } | null;
 
     const catRows = db
         .query(`SELECT category, COUNT(*) AS count
                 FROM items
                 GROUP BY category`)
-        .all() as Array<{ category: string; count: number }>;
+        .all() as Array<{
+        /** Category name. */
+        category: string;
+        /** Number of listings in the category. */
+        count: number;
+    }>;
 
     const categories: Record<string, number> = {};
     for (const row of catRows) {
@@ -220,6 +312,9 @@ export function getStats(): ItemStats {
     return {...value, categories: {...categories}};
 }
 
+/**
+ * Prepared statement checking whether any listing still references an image filename.
+ */
 const imageRefStmt = db.query(`
     SELECT 1 AS used
     FROM items, json_each(items.images_json)
@@ -227,6 +322,12 @@ const imageRefStmt = db.query(`
     LIMIT 1
 `);
 
+/**
+ * Fetches a single listing by its identifier.
+ *
+ * @param id - Listing ID to look up.
+ * @returns The matching {@link ItemRecord}, or `null` if no record exists.
+ */
 export function getItemById(id: string): ItemRecord | null {
     const row = db
         .query("SELECT * FROM items WHERE id = ?")
@@ -234,6 +335,12 @@ export function getItemById(id: string): ItemRecord | null {
     return row ? toRecord(row) : null;
 }
 
+/**
+ * Checks whether a stored image filename is still referenced by at least one listing.
+ *
+ * @param filename - Sanitized JPEG filename to search for.
+ * @returns `true` if any item's `images_json` array contains `filename`.
+ */
 export function isImageReferenced(filename: string): boolean {
     return imageRefStmt.get(filename) !== null;
 }

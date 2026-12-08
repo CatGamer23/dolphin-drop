@@ -16,6 +16,9 @@ import {
 } from "../../src/server/images";
 import {makeTestImage} from "../helpers/test-env";
 
+/**
+ * Filenames generated during image unit tests, tracked for `afterAll` cleanup.
+ */
 const createdFiles: string[] = [];
 
 afterAll(async () => {

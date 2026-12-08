@@ -1,14 +1,27 @@
 import {buildPhotoPool, cleanExistingSeedData} from "./seed/photos";
 import {buildSeedRecords} from "./seed/records";
 
+/**
+ * Parsed CLI flags controlling the database and photo seeding script.
+ */
 interface SeedCliOptions {
+    /** Number of synthetic lost-and-found records to generate. */
     itemCount: number;
+    /** Number of sample photos to download from Picsum. */
     picsumCount: number;
+    /** Whether to purge existing `seed-*` records and files before seeding. */
     reset: boolean;
+    /** Whether to generate cropped/modulated detail photo variants from downloaded base photos. */
     createVariants: boolean;
+    /** Target storage environment (`"test"` or `"prod"`). */
     env: "test" | "prod";
 }
 
+/**
+ * Parses command-line arguments passed to `scripts/seed.ts`.
+ *
+ * @returns Normalized {@link SeedCliOptions} with defaults applied.
+ */
 function parseArgs(): SeedCliOptions {
     const args = process.argv.slice(2);
     let itemCount = 2500;
@@ -35,6 +48,9 @@ function parseArgs(): SeedCliOptions {
     return {itemCount, picsumCount, reset, createVariants, env};
 }
 
+/**
+ * CLI entrypoint that populates the target environment's SQLite database and upload pool with seed data.
+ */
 async function main(): Promise<void> {
     const startedAt = performance.now();
     const {itemCount, picsumCount, reset, createVariants, env} = parseArgs();
@@ -72,6 +88,7 @@ async function main(): Promise<void> {
     const dbMs = (performance.now() - dbStart).toFixed(1);
 
     const totalRow = db.query("SELECT COUNT(*) AS count FROM items").get() as {
+        /** Total item count in the `items` table. */
         count: number;
     } | null;
     const totalSec = ((performance.now() - startedAt) / 1000).toFixed(2);

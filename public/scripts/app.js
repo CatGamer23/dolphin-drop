@@ -1,3 +1,8 @@
+/**
+ * Creates the root Dolphin Drop frontend application controller combining all UI mixins.
+ *
+ * @returns {Record<string, any>} Root view-model state and controller methods.
+ */
 function dolphinDrop() {
     return {
         ...carouselMixin(),
@@ -5,64 +10,117 @@ function dolphinDrop() {
         ...gridMixin(),
         ...detailMixin(),
 
+        /** @type {string[]} Active listing categories. */
         categories: CATEGORIES,
+        /** Maximum raw upload size per photo in megabytes. */
         maxUploadMb: MAX_UPLOAD_MB,
+        /** Number of listings requested per page. */
         pageSize: PAGE_SIZE,
+        /** Claim-to-delete delay window in hours. */
         claimDeleteDelayHours: CLAIM_DELETE_DELAY_HOURS,
+        /** @type {ItemRecord[]} Currently loaded listing records in the grid. */
         items: [],
+        /** Total number of listings matching active filters. */
         totalItems: 0,
+        /** Current one-based pagination index. */
         page: 1,
+        /** Whether more pages are available from the server. */
         hasMore: false,
+        /** Whether an initial or reset item fetch is currently in flight. */
         loading: true,
+        /** Whether a next-page append fetch is currently in flight. */
         loadingMore: false,
+        /** Whether at least one listing query has completed. */
         hasLoadedOnce: false,
+        /** @type {number | null} Most recent server query time in milliseconds. */
         queryMs: null,
+        /** @type {StatsResponse} Aggregate listing and photo summary statistics. */
         stats: {
             totalItems: 0,
             totalPhotos: 0,
             categories: {},
         },
 
+        /** Current search input text. */
         search: "",
+        /** Current selected category filter value. */
         category: "",
+        /** Current selected claim status filter value. */
         status: "",
+        /** Current selected sort order. */
         sort: "newest",
+        /** @type {ReturnType<typeof setTimeout> | null} Debounce timer for filter changes. */
         searchTimer: null,
+        /** @type {ReturnType<typeof setTimeout> | null} Delay timer before showing filtering opacity state. */
         searchingUiTimer: null,
+        /** @type {AbortController | null} Controller for canceling superseded `/api/items` requests. */
         fetchController: null,
+        /** @type {IntersectionObserver | null} Infinite-scroll sentinel observer instance. */
         observer: null,
 
+        /** Active user theme preference (`"light"`, `"dark"`, or `"system"`). */
         themePref: localStorage.getItem("dd_theme") ?? "system",
+        /** @type {ReturnType<typeof setTimeout> | null} Timer clearing the theme transition CSS class. */
         themeTransitionTimer: null,
 
+        /** @type {ItemRecord | null} Listing currently open in the detail modal. */
         selectedItem: null,
+        /** Whether the detail modal is open. */
         modalOpen: false,
+        /** @type {ReturnType<typeof setTimeout> | null} Timer completing detail modal close cleanup. */
         modalCloseTimer: null,
+        /** @type {HTMLElement | null} Card element associated with the open detail modal. */
         lastCardEl: null,
+        /** @type {Element | null} Element to restore focus to when closing the detail modal. */
         detailReturnFocusEl: null,
+        /** Application base document title loaded from public config. */
         baseTitle: "Dolphin Drop",
+        /** Cache key tracking rendered modal slides/thumbnails to avoid redundant DOM rebuilds. */
         renderedModalImagesKey: "",
+        /** Whether the detail modal is currently in inline edit mode. */
         isEditingItem: false,
+        /** Whether the inline delete confirmation box is visible. */
         confirmingDelete: false,
+        /** @type {ReturnType<typeof setTimeout> | null} Timer resetting the copied-link indicator. */
         copyLinkTimer: null,
+        /** @type {ReturnType<typeof setTimeout> | null} Timer re-evaluating claim delete countdowns. */
         deleteUnlockTimer: null,
+        /** Whether the admin login modal is open. */
         showLogin: false,
+        /** @type {ReturnType<typeof setTimeout> | null} Timer completing login modal close cleanup. */
         loginCloseTimer: null,
+        /** @type {Element | null} Element to restore focus to when closing the login modal. */
         loginReturnFocusEl: null,
+        /** Whether the create-listing modal is open. */
         showCreate: false,
+        /** @type {ReturnType<typeof setTimeout> | null} Timer completing create modal close cleanup. */
         createCloseTimer: null,
+        /** @type {Element | null} Element to restore focus to when closing the create modal. */
         createReturnFocusEl: null,
+        /** Current admin password input value. */
         password: "",
+        /** Most recent error message across modal scopes. */
         errorMsg: "",
+        /** Listing fetch failure message displayed in the empty state when present. */
         fetchError: "",
+        /** Active admin Bearer token restored from `sessionStorage`. */
         token: sessionStorage.getItem("dd_token") ?? "",
 
-        /** @type {Record<string, any> | null} */
+        /** @type {Record<string, any> | null} Cached DOM element references bound in `bindDom`. */
         dom: null,
+        /** @type {Map<string, HTMLElement>} Rendered card elements keyed by listing ID. */
         cardEls: new Map(),
+        /** @type {Map<string, string>} Last rendered card signatures keyed by listing ID. */
         cardSignatures: new Map(),
+        /** @type {Record<string, any>} Legacy/test ref aliases for key DOM elements. */
         $refs: {},
 
+        /**
+         * Schedules a callback to execute on the next microtask.
+         *
+         * @param {(() => void) | undefined} fn - Callback function to run.
+         * @returns {void}
+         */
         $nextTick(fn) {
             if (typeof queueMicrotask === "function") {
                 queueMicrotask(() => fn?.());
@@ -71,6 +129,11 @@ function dolphinDrop() {
             }
         },
 
+        /**
+         * Bootstraps DOM references, event listeners, theme, infinite scroll, and initial API requests.
+         *
+         * @returns {Promise<void>}
+         */
         async init() {
             this.bindDom();
             this.bindEvents();
@@ -99,6 +162,11 @@ function dolphinDrop() {
             ]);
         },
 
+        /**
+         * Fetches public runtime configuration from `/api/config` and applies it to the UI.
+         *
+         * @returns {Promise<void>}
+         */
         async fetchConfig() {
             try {
                 const cfg = await apiJson("/api/config");
@@ -110,7 +178,12 @@ function dolphinDrop() {
             }
         },
 
-        /** @param {PublicConfig} cfg */
+        /**
+         * Applies a {@link PublicConfig} object to state, branding labels, select options, and uploader limits.
+         *
+         * @param {PublicConfig} cfg - Public configuration payload from `/api/config`.
+         * @returns {void}
+         */
         applyPublicConfig(cfg) {
             if (Array.isArray(cfg.categories) && cfg.categories.length > 0) {
                 this.categories = cfg.categories;
@@ -169,6 +242,11 @@ function dolphinDrop() {
             }
         },
 
+        /**
+         * Validates the stored admin Bearer token against `/api/session` and clears it if expired.
+         *
+         * @returns {Promise<void>}
+         */
         async validateSession() {
             if (!this.token) return;
             try {
@@ -183,6 +261,11 @@ function dolphinDrop() {
             }
         },
 
+        /**
+         * Updates `document.title` to reflect either the base app name or the open listing's title.
+         *
+         * @returns {void}
+         */
         syncDocumentTitle() {
             if (typeof document === "undefined") return;
             const base = this.baseTitle || "Dolphin Drop";
@@ -193,6 +276,12 @@ function dolphinDrop() {
             }
         },
 
+        /**
+         * Clears the stored admin session token and resets admin-only UI state.
+         *
+         * @param {boolean} [animate=true] - Whether to animate the toolbar transition.
+         * @returns {void}
+         */
         expireSession(animate = true) {
             this.token = "";
             sessionStorage.removeItem("dd_token");
@@ -201,6 +290,11 @@ function dolphinDrop() {
             this.syncAuthUi(animate);
         },
 
+        /**
+         * Caches references to static HTML elements and populates initial category dropdowns.
+         *
+         * @returns {void}
+         */
         bindDom() {
             const byId = (id) => document.getElementById(id);
             this.dom = {
@@ -333,6 +427,11 @@ function dolphinDrop() {
             };
         },
 
+        /**
+         * Attaches DOM event listeners for theme controls, filters, modals, uploader dropzone, and shortcuts.
+         *
+         * @returns {void}
+         */
         bindEvents() {
             const d = this.dom;
             for (const btn of d.themeButtons) {
@@ -474,6 +573,13 @@ function dolphinDrop() {
             window.addEventListener("resize", () => this.syncThemeUi(false));
         },
 
+        /**
+         * Briefly enables the `is-theme-transitioning` class when the resolved light/dark theme changes.
+         *
+         * @param {string | undefined} prevResolved - Previous resolved theme (`"light"` or `"dark"`).
+         * @param {string} nextResolved - Next resolved theme (`"light"` or `"dark"`).
+         * @returns {void}
+         */
         triggerThemeTransition(prevResolved, nextResolved) {
             if (prevResolved === nextResolved || prefersReducedMotion()) return;
             const classList = /** @type {DOMTokenList | undefined} */ (
@@ -487,6 +593,12 @@ function dolphinDrop() {
             }, 320);
         },
 
+        /**
+         * Persists and applies a new theme preference (`"light"`, `"dark"`, or `"system"`).
+         *
+         * @param {string} pref - Selected theme preference.
+         * @returns {void}
+         */
         setTheme(pref) {
             const prevResolved = document.documentElement.dataset.theme;
             const nextResolved = resolveTheme(pref);
@@ -497,6 +609,12 @@ function dolphinDrop() {
             this.syncThemeUi(true);
         },
 
+        /**
+         * Synchronizes segmented theme button states, sliding pill geometry, and mobile select value.
+         *
+         * @param {boolean} [animate=false] - Whether to animate the pill slider movement.
+         * @returns {void}
+         */
         syncThemeUi(animate = false) {
             if (!this.dom) return;
             if (this.dom.themeSelect) {
@@ -534,6 +652,12 @@ function dolphinDrop() {
             }
         },
 
+        /**
+         * Updates header admin/login button visibility with optional FLIP and ghost fade animations.
+         *
+         * @param {boolean} [animate=false] - Whether to animate the toolbar state change.
+         * @returns {void}
+         */
         syncAuthUi(animate = false) {
             if (!this.dom) return;
             const d = this.dom;
@@ -690,6 +814,11 @@ function dolphinDrop() {
             }
         },
 
+        /**
+         * Syncs `hidden` attributes on modal overlays and the `modal-open` body scroll lock class.
+         *
+         * @returns {void}
+         */
         syncOverlayVisibility() {
             if (!this.dom) return;
             if (this.dom.detailOverlay) this.dom.detailOverlay.hidden = !this.modalOpen;
@@ -704,6 +833,13 @@ function dolphinDrop() {
             );
         },
 
+        /**
+         * Focuses a connected, visible, enabled element without scrolling, optionally selecting its text.
+         *
+         * @param {any} el - Target element to focus.
+         * @param {boolean} [select=false] - Whether to call `el.select()` after focusing.
+         * @returns {void}
+         */
         focusElement(el, select = false) {
             if (!el || typeof el.focus !== "function") return;
             if ("isConnected" in el && el.isConnected === false) return;
@@ -714,6 +850,13 @@ function dolphinDrop() {
             }
         },
 
+        /**
+         * Traps `Tab` and `Shift+Tab` keyboard focus within an open modal container.
+         *
+         * @param {KeyboardEvent} event - Keyboard `Tab` event.
+         * @param {Element | null | undefined} container - Active modal sheet container.
+         * @returns {void}
+         */
         trapFocus(event, container) {
             if (!container?.querySelectorAll) return;
             const focusables = Array.from(
@@ -740,6 +883,13 @@ function dolphinDrop() {
             }
         },
 
+        /**
+         * Displays or clears an error banner inside a specific modal scope.
+         *
+         * @param {"detail" | "login" | "create"} scope - Target modal error slot.
+         * @param {string} message - Error text (`""` hides the banner).
+         * @returns {void}
+         */
         setError(scope, message) {
             this.errorMsg = message;
             if (!this.dom) return;
@@ -755,6 +905,15 @@ function dolphinDrop() {
             }
         },
 
+        /**
+         * Animates a dialog overlay/sheet closing and restores focus once hidden.
+         *
+         * @param {Element | null | undefined} overlay - Dialog backdrop overlay element.
+         * @param {Element | null | undefined} sheet - Dialog sheet element.
+         * @param {string} timerProp - Property name on `this` storing the close timer ID.
+         * @param {Element | null | undefined} returnTarget - Element to focus after the dialog hides.
+         * @returns {void}
+         */
         closeDialogAnimated(overlay, sheet, timerProp, returnTarget) {
             clearTimeout(this[timerProp]);
             if (!overlay?.animate || prefersReducedMotion()) {
@@ -781,8 +940,14 @@ function dolphinDrop() {
             }, 170);
         },
 
+        /**
+         * Handles global keyboard shortcuts for modal trapping, `Escape`, carousel navigation, and search focus.
+         *
+         * @param {KeyboardEvent} event - Window `keydown` event.
+         * @returns {void}
+         */
         handleKeydown(event) {
-            const target = event.target;
+            const target = /** @type {HTMLElement | null} */ (event.target);
             const tag = target?.tagName?.toUpperCase?.() ?? "";
             const isEditable =
                 tag === "INPUT" ||
@@ -884,6 +1049,11 @@ function dolphinDrop() {
             }
         },
 
+        /**
+         * Submits the admin login password to `/api/login` and stores the returned Bearer token.
+         *
+         * @returns {Promise<void>}
+         */
         async login() {
             this.setError("login", "");
             try {
@@ -906,6 +1076,11 @@ function dolphinDrop() {
             }
         },
 
+        /**
+         * Opens the admin login modal and focuses the password field.
+         *
+         * @returns {void}
+         */
         openAdminLogin() {
             clearTimeout(this.loginCloseTimer);
             this.dom?.loginOverlay?.getAnimations?.().forEach((anim) => anim.cancel());
@@ -922,6 +1097,12 @@ function dolphinDrop() {
             });
         },
 
+        /**
+         * Closes the admin login modal, clears password input state, and restores focus.
+         *
+         * @param {Element | null} [restoreTarget=null] - Optional override element to receive focus on close.
+         * @returns {void}
+         */
         closeLoginModal(restoreTarget = null) {
             if (!this.showLogin) return;
             this.showLogin = false;
@@ -939,6 +1120,11 @@ function dolphinDrop() {
             );
         },
 
+        /**
+         * Clears the local admin session and sends a best-effort `POST /api/logout` revocation request.
+         *
+         * @returns {Promise<void>}
+         */
         async logout() {
             const activeToken = this.token;
             this.token = "";
@@ -953,6 +1139,11 @@ function dolphinDrop() {
             }
         },
 
+        /**
+         * Opens the create-listing modal, refreshes uploader UI, and focuses the title input.
+         *
+         * @returns {void}
+         */
         openCreateModal() {
             clearTimeout(this.createCloseTimer);
             this.dom?.createOverlay?.getAnimations?.().forEach((anim) => anim.cancel());
@@ -971,6 +1162,12 @@ function dolphinDrop() {
             });
         },
 
+        /**
+         * Closes the create-listing modal unless an upload is in progress (unless `force=true`).
+         *
+         * @param {boolean} [force=false] - Whether to force closing even while submitting.
+         * @returns {void}
+         */
         closeCreateModal(force = false) {
             if ((this.isSubmitting && !force) || !this.showCreate) return;
             this.showCreate = false;

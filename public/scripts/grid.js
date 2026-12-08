@@ -2,6 +2,12 @@
  * @param {ItemRecord} item
  * @returns {string}
  */
+/**
+ * Computes a deterministic signature string for a listing card to detect DOM reconciliation changes.
+ *
+ * @param {ItemRecord} item - Listing record.
+ * @returns {string} Null-delimited signature capturing all rendered card fields.
+ */
 function cardSignature(item) {
     return [
         item.id,
@@ -16,8 +22,18 @@ function cardSignature(item) {
     ].join("\0");
 }
 
+/**
+ * Creates the listing grid rendering, FLIP reconciliation, infinite scroll, and search/filter mixin.
+ *
+ * @returns {Record<string, any>} Mixin object merged into {@link dolphinDrop}.
+ */
 function gridMixin() {
     return {
+        /**
+         * Registers an `IntersectionObserver` on the bottom sentinel to trigger infinite-scroll loading.
+         *
+         * @returns {void}
+         */
         setupInfiniteScroll() {
             const sentinel = this.dom?.scrollSentinel ?? this.$refs.scrollSentinel;
             if (!sentinel || !("IntersectionObserver" in window)) return;
@@ -38,6 +54,11 @@ function gridMixin() {
             this.observer.observe(sentinel);
         },
 
+        /**
+         * Fetches aggregate listing and photo statistics from `/api/stats`.
+         *
+         * @returns {Promise<void>}
+         */
         async fetchStats() {
             try {
                 this.stats = await apiJson("/api/stats");
@@ -47,6 +68,11 @@ function gridMixin() {
             }
         },
 
+        /**
+         * Updates the total indexed photos pill in the toolbar stats bar.
+         *
+         * @returns {void}
+         */
         syncStatsUi() {
             if (!this.dom) return;
             const count = this.stats.totalPhotos ?? 0;
@@ -56,6 +82,11 @@ function gridMixin() {
             }
         },
 
+        /**
+         * Synchronizes skeleton loading, empty states, result counters, reset button, and load-more UI.
+         *
+         * @returns {void}
+         */
         syncGridAndStatsUi() {
             if (!this.dom) return;
             const d = this.dom;
@@ -120,7 +151,12 @@ function gridMixin() {
                 : `Load More (${(this.totalItems - this.items.length).toLocaleString()} remaining)`;
         },
 
-        /** @param {ItemRecord} item */
+        /**
+         * Builds a complete interactive listing card `<article>` element with carousel and keyboard handlers.
+         *
+         * @param {ItemRecord} item - Listing record to render.
+         * @returns {HTMLElement} Rendered listing card element.
+         */
         buildCardElement(item) {
             const hasImages = item.images.length > 0;
             const activeIdx = this.cardIndex(item);
@@ -312,13 +348,19 @@ function gridMixin() {
             return card;
         },
 
+        /**
+         * Syncs an existing listing card's carousel transform, deferred image sources, counter, and dots.
+         *
+         * @param {string} itemId - Listing identifier.
+         * @returns {void}
+         */
         syncCardCarousel(itemId) {
             const card = this.cardEls.get(itemId);
             const item = this.items.find((it) => it.id === itemId);
             if (!card || !item || item.images.length === 0) return;
 
             const idx = this.cardIndex(item);
-            const track = card.querySelector(".carousel-track");
+            const track = /** @type {HTMLElement | null} */ (card.querySelector(".carousel-track"));
             if (track) {
                 track.style.transform = `translate3d(-${idx * 100}%, 0, 0)`;
                 const imgs = track.querySelectorAll("img");
@@ -341,6 +383,12 @@ function gridMixin() {
             dots.forEach((dot, i) => dot.classList.toggle("is-active", i === idx));
         },
 
+        /**
+         * Replaces a rendered listing card element in place when its underlying record changes.
+         *
+         * @param {ItemRecord} item - Updated listing record.
+         * @returns {void}
+         */
         replaceCardInDom(item) {
             const existing = this.cardEls.get(item.id);
             if (!existing || !this.dom) return;
@@ -350,6 +398,12 @@ function gridMixin() {
             existing.replaceWith(next);
         },
 
+        /**
+         * Removes a listing card element and its cached metadata from the DOM and internal maps.
+         *
+         * @param {string} id - Listing identifier to remove.
+         * @returns {void}
+         */
         removeCardFromDom(id) {
             const card = this.cardEls.get(id);
             if (card) {
@@ -359,12 +413,26 @@ function gridMixin() {
             this.cardSignatures.delete(id);
         },
 
+        /**
+         * Checks whether a bounding rect lies within or near the visible viewport for animation culling.
+         *
+         * @param {DOMRect | null | undefined} rect - Element bounding rect.
+         * @returns {boolean} `true` when visible or within the vertical animation margin.
+         */
         isRectNearViewport(rect) {
             if (!rect || rect.width <= 0 || rect.height <= 0) return false;
             const vh = window.innerHeight || 900;
             return rect.bottom >= -120 && rect.top <= vh + 240;
         },
 
+        /**
+         * Staggers an entrance fade-and-scale animation across newly appended listing cards.
+         *
+         * @param {HTMLElement[]} cards - Newly inserted card elements.
+         * @param {number} [stepMs=18] - Delay increment per card in milliseconds.
+         * @param {number} [maxStagger=10] - Maximum card index offset used for stagger delay.
+         * @returns {void}
+         */
         animateCardsEnter(cards, stepMs = 18, maxStagger = 10) {
             if (prefersReducedMotion()) return;
             cards.forEach((card, idx) => {
@@ -383,6 +451,13 @@ function gridMixin() {
             });
         },
 
+        /**
+         * Reconciles the listing grid DOM, performing FLIP position transitions on reset or appending on pagination.
+         *
+         * @param {ItemRecord[]} itemsToRender - Full item list when `reset=true`, or newly appended slice when `reset=false`.
+         * @param {boolean} reset - Whether this render replaces the active filtered grid.
+         * @returns {void}
+         */
         renderGridItems(itemsToRender, reset) {
             if (!this.dom) return;
             const grid = this.dom.itemsGrid;
@@ -558,6 +633,12 @@ function gridMixin() {
             this.animateCardsEnter(enteringCards, 18, 10);
         },
 
+        /**
+         * Fetches a page of listings matching the current search, filter, and sort state.
+         *
+         * @param {boolean} [reset=true] - When `true`, aborts prior requests and resets to page `1`; otherwise appends the current `page`.
+         * @returns {Promise<void>}
+         */
         async fetchItems(reset = true) {
             if (reset) {
                 this.fetchController?.abort();
@@ -628,12 +709,22 @@ function gridMixin() {
             }
         },
 
+        /**
+         * Advances to the next page and fetches additional listings if available.
+         *
+         * @returns {Promise<void>}
+         */
         async loadMore() {
             if (!this.hasMore || this.loadingMore) return;
             this.page += 1;
             await this.fetchItems(false);
         },
 
+        /**
+         * Debounces search and filter changes before triggering a fresh grid fetch.
+         *
+         * @returns {void}
+         */
         onFilterChange() {
             clearTimeout(this.searchTimer);
             this.searchTimer = setTimeout(() => {
@@ -641,6 +732,12 @@ function gridMixin() {
             }, 180);
         },
 
+        /**
+         * Clears the search query and optionally keeps keyboard focus in the search input.
+         *
+         * @param {boolean} [keepFocus=false] - Whether to re-focus the search input after clearing.
+         * @returns {void}
+         */
         clearSearch(keepFocus = false) {
             this.search = "";
             if (this.dom?.searchInput) this.dom.searchInput.value = "";
@@ -651,6 +748,11 @@ function gridMixin() {
             }
         },
 
+        /**
+         * Resets search, category, status, and sort controls to their defaults and reloads listings.
+         *
+         * @returns {void}
+         */
         resetFilters() {
             clearTimeout(this.searchTimer);
             this.search = "";

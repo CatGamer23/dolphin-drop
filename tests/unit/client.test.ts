@@ -2,13 +2,44 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
+/**
+ * Absolute path to the `public/` directory containing static client assets.
+ */
 const PUBLIC_DIR = join(import.meta.dir, "..", "..", "public");
+
+/**
+ * Raw contents of `public/index.html`.
+ */
 const html = readFileSync(join(PUBLIC_DIR, "index.html"), "utf8");
+
+/**
+ * Raw contents of `public/gallery.html`.
+ */
 const galleryHtml = readFileSync(join(PUBLIC_DIR, "gallery.html"), "utf8");
+
+/**
+ * Raw contents of `public/styles/tokens.css`.
+ */
 const tokensCss = readFileSync(join(PUBLIC_DIR, "styles", "tokens.css"), "utf8");
+
+/**
+ * Raw contents of `public/styles/cards.css`.
+ */
 const cardsCss = readFileSync(join(PUBLIC_DIR, "styles", "cards.css"), "utf8");
+
+/**
+ * Raw contents of `public/styles/modals.css`.
+ */
 const modalsCss = readFileSync(join(PUBLIC_DIR, "styles", "modals.css"), "utf8");
+
+/**
+ * Raw contents of `public/styles/gallery.css`.
+ */
 const galleryCss = readFileSync(join(PUBLIC_DIR, "styles", "gallery.css"), "utf8");
+
+/**
+ * Combined client CSS stylesheets inspected by static style assertions.
+ */
 const css = [
     tokensCss,
     readFileSync(join(PUBLIC_DIR, "styles", "layout.css"), "utf8"),
@@ -16,8 +47,20 @@ const css = [
     modalsCss,
     galleryCss,
 ].join("\n");
+
+/**
+ * Raw contents of `public/scripts/theme.js`.
+ */
 const themeJs = readFileSync(join(PUBLIC_DIR, "scripts", "theme.js"), "utf8");
+
+/**
+ * Raw contents of `public/scripts/app.js`.
+ */
 const appJs = readFileSync(join(PUBLIC_DIR, "scripts", "app.js"), "utf8");
+
+/**
+ * Concatenated client scripts evaluated inside the unit-test sandbox.
+ */
 const clientScripts = [
     themeJs,
     readFileSync(join(PUBLIC_DIR, "scripts", "api.js"), "utf8"),
@@ -28,6 +71,11 @@ const clientScripts = [
     appJs,
 ].join("\n");
 
+/**
+ * Creates an in-memory Web Storage mock (`getItem`, `setItem`, `removeItem`).
+ *
+ * @returns Storage-compatible mock object backed by a `Map`.
+ */
 function createStorage() {
     const store = new Map<string, string>();
     return {
@@ -37,6 +85,12 @@ function createStorage() {
     };
 }
 
+/**
+ * Instantiates the frontend `dolphinDrop` state object inside a mocked browser environment.
+ *
+ * @param mockFetch - Mocked `fetch` implementation used by client API calls.
+ * @returns Test harness containing the view-model instance and mocked browser globals.
+ */
 function loadClientApp(
     mockFetch: (url: string, init?: RequestInit) => Promise<Response>,
 ) {
@@ -64,12 +118,25 @@ function loadClientApp(
         querySelector: () => null,
     };
 
+    /**
+     * Mocked `URL` subclass tracking generated and revoked `blob:` object URLs.
+     */
     const mockUrl = class extends URL {
-        static override createObjectURL() {
+        /**
+         * Generates a deterministic mock object URL.
+         *
+         * @returns Mock `blob:` URL string.
+         */
+        static override createObjectURL(): string {
             return `blob:mock-${++urlSeq}`;
         }
 
-        static override revokeObjectURL(u: string) {
+        /**
+         * Records a revoked object URL in `revokedUrls`.
+         *
+         * @param u - Object URL to revoke.
+         */
+        static override revokeObjectURL(u: string): void {
             revokedUrls.push(u);
         }
     };
@@ -443,18 +510,38 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
     });
 
     test("sliding carousels and smooth search reconciliation work without skeletons or jumps", async () => {
+        /**
+         * Minimal `DOMTokenList` mock backing `MockEl.classList`.
+         */
         class MockClassList {
+            /** Active CSS class tokens. */
             private set = new Set<string>();
 
-            add(...names: string[]) {
+            /**
+             * Adds one or more CSS class names.
+             *
+             * @param names - Class names to add.
+             */
+            add(...names: string[]): void {
                 names.forEach((n) => this.set.add(n));
             }
 
-            remove(...names: string[]) {
+            /**
+             * Removes one or more CSS class names.
+             *
+             * @param names - Class names to remove.
+             */
+            remove(...names: string[]): void {
                 names.forEach((n) => this.set.delete(n));
             }
 
-            toggle(name: string, force?: boolean) {
+            /**
+             * Toggles a class name or forces its presence.
+             *
+             * @param name - Class name to toggle.
+             * @param force - Optional explicit boolean target state.
+             */
+            toggle(name: string, force?: boolean): void {
                 if (force === undefined) {
                     if (this.set.has(name)) this.set.delete(name);
                     else this.set.add(name);
@@ -465,66 +552,141 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 }
             }
 
-            contains(name: string) {
+            /**
+             * Checks whether `name` is present in the class list.
+             *
+             * @param name - Class name to test.
+             * @returns `true` if present.
+             */
+            contains(name: string): boolean {
                 return this.set.has(name);
             }
 
-            syncFromString(str: string) {
+            /**
+             * Replaces the stored class set from a whitespace-delimited `className` string.
+             *
+             * @param str - Space-separated class names.
+             */
+            syncFromString(str: string): void {
                 this.set = new Set(str.split(/\s+/).filter(Boolean));
             }
 
-            toString() {
+            /**
+             * Serializes the class tokens into a space-delimited string.
+             *
+             * @returns Joined class string.
+             */
+            toString(): string {
                 return [...this.set].join(" ");
             }
         }
 
+        /**
+         * Lightweight DOM element mock supporting tree operations, selectors, and WAAPI animations.
+         */
         class MockEl {
+            /** Uppercase or synthetic tag name (e.g., `"#fragment"`). */
             tagName: string;
+            /** Child elements attached to this node. */
             children: MockEl[] = [];
+            /** Parent element reference, or `null` when detached. */
             parentNode: MockEl | null = null;
+            /** Mutable inline style map. */
             style: Record<string, string> = {};
+            /** HTML attribute map. */
             attrs: Record<string, string> = {};
+            /** Visibility flag mirroring `HTMLElement.hidden`. */
             hidden = false;
+            /** Disabled flag mirroring form control state. */
             disabled = false;
+            /** Text content string. */
             textContent = "";
+            /** Image `src` property. */
             src = "";
+            /** Image `alt` property. */
             alt = "";
+            /** Image `loading` hint. */
             loading = "";
+            /** Anchor `href` property. */
             href = "";
+            /** Mocked `offsetLeft` layout coordinate. */
             offsetLeft = 0;
+            /** Mocked `offsetWidth` layout width. */
             offsetWidth = 300;
+            /** Mocked `dataset` attribute map. */
             dataset: Record<string, string> = {};
-            animations: Array<{ keyframes: unknown; options: unknown }> = [];
+            /** Recorded Web Animations API calls. */
+            animations: Array<{
+                /** Animation keyframes passed to `animate`. */
+                keyframes: unknown;
+                /** Timing options passed to `animate`. */
+                options: unknown;
+            }> = [];
+            /** Mocked bounding client rect returned by `getBoundingClientRect`. */
             rect = {left: 0, top: 0, width: 280, height: 320, bottom: 320};
+            /** Token list synchronized with `className`. */
             classList = new MockClassList();
 
+            /**
+             * Creates a new mock element for `tag`.
+             *
+             * @param tag - Element tag name.
+             */
             constructor(tag: string) {
                 this.tagName = tag;
             }
 
+            /** Backing field for `className`. */
             private _className = "";
 
-            get className() {
+            /**
+             * Returns the element's `className` string.
+             *
+             * @returns Space-delimited CSS class string.
+             */
+            get className(): string {
                 return this._className;
             }
 
+            /**
+             * Sets the element's `className` string and synchronizes `classList`.
+             *
+             * @param val - New class string.
+             */
             set className(val: string) {
                 this._className = val;
                 this.classList.syncFromString(val);
             }
 
-            setAttribute(k: string, v: string) {
+            /**
+             * Sets an HTML attribute and mirrors key media attributes onto properties.
+             *
+             * @param k - Attribute name.
+             * @param v - Attribute value.
+             */
+            setAttribute(k: string, v: string): void {
                 this.attrs[k] = v;
                 if (k === "src") this.src = v;
                 if (k === "alt") this.alt = v;
                 if (k === "loading") this.loading = v;
             }
 
-            removeAttribute(k: string) {
+            /**
+             * Removes an attribute from `attrs`.
+             *
+             * @param k - Attribute name to delete.
+             */
+            removeAttribute(k: string): void {
                 delete this.attrs[k];
             }
 
-            cloneNode(deep = false) {
+            /**
+             * Clones this mock element, optionally recursively cloning descendants.
+             *
+             * @param deep - Whether to clone child elements.
+             * @returns Cloned {@link MockEl} instance.
+             */
+            cloneNode(deep = false): MockEl {
                 const clone = new MockEl(this.tagName);
                 clone.className = this._className;
                 clone.textContent = this.textContent;
@@ -538,10 +700,18 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 return clone;
             }
 
-            addEventListener() {
+            /**
+             * No-op event listener registration stub.
+             */
+            addEventListener(): void {
             }
 
-            append(...nodes: MockEl[]) {
+            /**
+             * Appends nodes (expanding `#fragment` children) onto this element.
+             *
+             * @param nodes - Elements or fragments to append.
+             */
+            append(...nodes: MockEl[]): void {
                 for (const node of nodes) {
                     if (node.tagName === "#fragment") {
                         this.append(...node.children);
@@ -553,12 +723,25 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 }
             }
 
-            appendChild(node: MockEl) {
+            /**
+             * Appends a single child element and returns it.
+             *
+             * @param node - Child element to append.
+             * @returns The appended `node`.
+             */
+            appendChild(node: MockEl): MockEl {
                 this.append(node);
                 return node;
             }
 
-            insertBefore(node: MockEl, ref: MockEl | null) {
+            /**
+             * Inserts `node` before `ref` (or appends when `ref` is `null` or missing).
+             *
+             * @param node - Element or `#fragment` to insert.
+             * @param ref - Reference sibling node, or `null`.
+             * @returns The inserted `node`.
+             */
+            insertBefore(node: MockEl, ref: MockEl | null): MockEl {
                 if (node.tagName === "#fragment") {
                     for (const child of [...node.children]) {
                         this.insertBefore(child, ref);
@@ -577,7 +760,12 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 return node;
             }
 
-            removeChild(node: MockEl) {
+            /**
+             * Detaches a direct child element if present.
+             *
+             * @param node - Child element to remove.
+             */
+            removeChild(node: MockEl): void {
                 const idx = this.children.indexOf(node);
                 if (idx !== -1) {
                     this.children.splice(idx, 1);
@@ -585,26 +773,50 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 }
             }
 
-            remove() {
+            /**
+             * Detaches this element from its parent node.
+             */
+            remove(): void {
                 this.parentNode?.removeChild(this);
             }
 
-            replaceWith(next: MockEl) {
+            /**
+             * Replaces this element in its parent with `next`.
+             *
+             * @param next - Replacement element.
+             */
+            replaceWith(next: MockEl): void {
                 if (!this.parentNode) return;
                 this.parentNode.insertBefore(next, this);
                 this.remove();
             }
 
-            replaceChildren(...nodes: MockEl[]) {
+            /**
+             * Clears existing children and appends `nodes`.
+             *
+             * @param nodes - Replacement child nodes.
+             */
+            replaceChildren(...nodes: MockEl[]): void {
                 for (const c of this.children) c.parentNode = null;
                 this.children = [];
                 this.append(...nodes);
             }
 
+            /**
+             * Queries descendant elements matching a class or tag selector.
+             *
+             * @param selector - Class selector (`.foo`) or tag name.
+             * @returns Matching descendant elements in depth-first order.
+             */
             querySelectorAll(selector: string): MockEl[] {
                 const cls = selector.startsWith(".") ? selector.slice(1) : null;
                 const res: MockEl[] = [];
-                const walk = (el: MockEl) => {
+                /**
+                 * Recursively traverses descendant nodes collecting matches.
+                 *
+                 * @param el - Current subtree root.
+                 */
+                const walk = (el: MockEl): void => {
                     for (const c of el.children) {
                         const matches = cls
                             ? c.classList.contains(cls)
@@ -617,23 +829,49 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 return res;
             }
 
+            /**
+             * Returns the first descendant matching `selector`, or `null`.
+             *
+             * @param selector - Class selector or tag name.
+             * @returns First matched descendant or `null`.
+             */
             querySelector(selector: string): MockEl | null {
                 return this.querySelectorAll(selector)[0] ?? null;
             }
 
+            /**
+             * Returns the mocked bounding client rect.
+             *
+             * @returns Mock `DOMRect`-like object.
+             */
             getBoundingClientRect() {
                 return this.rect;
             }
 
-            getAnimations() {
+            /**
+             * Returns an empty list of active WAAPI animations.
+             *
+             * @returns Empty animation list.
+             */
+            getAnimations(): unknown[] {
                 return [];
             }
 
+            /**
+             * Records an animation call and returns a cancellable animation handle.
+             *
+             * @param keyframes - Keyframes passed by the caller.
+             * @param options - Timing options passed by the caller.
+             * @returns Mock animation object with `onfinish`, `oncancel`, and `cancel`.
+             */
             animate(keyframes: unknown, options: unknown) {
                 this.animations.push({keyframes, options});
                 const anim: {
+                    /** Finish callback slot. */
                     onfinish: null | (() => void);
+                    /** Cancel callback slot. */
                     oncancel: null | (() => void);
+                    /** Cancels the animation by invoking `oncancel`. */
                     cancel: () => void;
                 } = {
                     onfinish: null,
@@ -1021,14 +1259,25 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             images: ["u1.jpg", "u2.jpg", "u3.jpg"],
         };
 
+        /**
+         * Subset of `ProgressEvent` properties used by `MockXHR.upload`.
+         */
         interface UploadProgressEvent {
+            /** Whether total upload size is known. */
             lengthComputable: boolean;
+            /** Bytes uploaded so far. */
             loaded: number;
+            /** Total bytes to upload. */
             total: number;
         }
 
+        /**
+         * Mock `XMLHttpRequest` simulating upload progress events and completion.
+         */
         class MockXHR {
+            /** Event listeners registered on the request instance. */
             listeners = new Map<string, () => void>();
+            /** Mocked `upload` target collecting progress listeners. */
             upload = {
                 listeners: new Map<string, (evt: UploadProgressEvent) => void>(),
                 addEventListener(
@@ -1038,21 +1287,44 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                     this.listeners.set(type, fn);
                 },
             };
+            /** HTTP response status code. */
             status = 201;
+            /** Serialized JSON response body. */
             responseText = JSON.stringify(createdItem);
+            /** Captured request headers. */
             headers: Record<string, string> = {};
 
+            /**
+             * No-op `open` stub.
+             */
             open(): void {
             }
 
+            /**
+             * Captures an outgoing request header.
+             *
+             * @param k - Header name.
+             * @param v - Header value.
+             */
             setRequestHeader(k: string, v: string): void {
                 this.headers[k] = v;
             }
 
+            /**
+             * Registers a request lifecycle listener.
+             *
+             * @param type - Event type (e.g., `"load"`).
+             * @param fn - Listener callback.
+             */
             addEventListener(type: string, fn: () => void): void {
                 this.listeners.set(type, fn);
             }
 
+            /**
+             * Records the `FormData` payload and synchronously emits progress and `load` events.
+             *
+             * @param fd - Uploaded multipart form data.
+             */
             send(fd: FormData): void {
                 uploadedFormDatas.push(fd);
                 this.upload.listeners.get("progress")?.({

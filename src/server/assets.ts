@@ -2,20 +2,47 @@ import {createHash} from "node:crypto";
 import {basename, join} from "node:path";
 import {PUBLIC_DIR, resolveAppEnv} from "./config";
 
+/**
+ * In-memory representation of a cached or bundled static asset with precomputed ETag and gzip bytes.
+ */
 export interface CachedAsset {
+    /** Raw uncompressed asset bytes. */
     bytes: Uint8Array<ArrayBuffer>;
+    /** Precompressed gzip payload when smaller than `bytes`, or `null`. */
     gzipBytes: Uint8Array<ArrayBuffer> | null;
+    /** Quoted content-hash `ETag` header value. */
     etag: string;
+    /** Source file modification timestamp in milliseconds since the Unix epoch. */
     lastModified: number;
+    /** MIME `Content-Type` header value. */
     contentType: string;
+    /** `Cache-Control` directive string for the asset. */
     cacheControl: string;
 }
 
+/**
+ * Minimum byte length required before precomputing gzip-compressed asset bytes.
+ */
 const GZIP_MIN_BYTES = 1024;
+
+/**
+ * Immutable long-lived `Cache-Control` directive used for content-hashed production bundles.
+ */
 const IMMUTABLE_CACHE = "public, max-age=31536000, immutable";
 
+/**
+ * Ordered CSS stylesheets concatenated into the main application production bundle.
+ */
 const APP_CSS_FILES = ["tokens.css", "layout.css", "cards.css", "modals.css"];
+
+/**
+ * Ordered CSS stylesheets concatenated into the fullscreen gallery production bundle.
+ */
 const GALLERY_CSS_FILES = [...APP_CSS_FILES, "gallery.css"];
+
+/**
+ * Ordered client scripts concatenated into the main application production bundle.
+ */
 const APP_JS_FILES = [
     "api.js",
     "carousel.js",
@@ -24,12 +51,33 @@ const APP_JS_FILES = [
     "detail.js",
     "app.js",
 ];
+
+/**
+ * Ordered client scripts concatenated into the fullscreen gallery production bundle.
+ */
 const GALLERY_JS_FILES = ["api.js", "carousel.js", "gallery.js"];
 
+/**
+ * Cache of individual unbundled static files keyed by absolute filesystem path.
+ */
 const assetCache = new Map<string, CachedAsset>();
+
+/**
+ * Built production bundle map keyed by request pathname once initialization completes.
+ */
 let prodBundleMap: Map<string, CachedAsset> | null = null;
+
+/**
+ * In-flight singleton promise deduplicating concurrent production bundle builds.
+ */
 let prodBundlePromise: Promise<Map<string, CachedAsset>> | null = null;
 
+/**
+ * Determines whether an HTTP `Content-Type` is eligible for gzip compression.
+ *
+ * @param contentType - Response MIME type string.
+ * @returns `true` for text, JavaScript, JSON, and SVG media types.
+ */
 export function isCompressibleType(contentType: string): boolean {
     const lower = contentType.toLowerCase();
     return (
@@ -40,10 +88,25 @@ export function isCompressibleType(contentType: string): boolean {
     );
 }
 
+/**
+ * Computes a truncated 12-character SHA-256 hex digest for cache-busting and ETags.
+ *
+ * @param bytes - Input byte buffer.
+ * @returns Lowercase 12-character hex digest.
+ */
 function shortHash(bytes: Uint8Array): string {
     return createHash("sha256").update(bytes).digest("hex").slice(0, 12);
 }
 
+/**
+ * Constructs a {@link CachedAsset} entry, precompressing eligible payloads larger than {@link GZIP_MIN_BYTES}.
+ *
+ * @param bytes - Uncompressed asset payload.
+ * @param contentType - MIME `Content-Type` string.
+ * @param cacheControl - HTTP `Cache-Control` directive.
+ * @param lastModified - Asset timestamp in milliseconds.
+ * @returns Populated {@link CachedAsset} record.
+ */
 function buildCachedAsset(
     bytes: Uint8Array<ArrayBuffer>,
     contentType: string,
@@ -67,6 +130,14 @@ function buildCachedAsset(
     };
 }
 
+/**
+ * Minifies an in-memory JavaScript source string using `Bun.build`, falling back to raw UTF-8 bytes on error.
+ *
+ * @param virtualName - Virtual filename hint passed to `Bun.build`.
+ * @param code - JavaScript source text.
+ * @param iife - When `true`, wraps and fully minifies as an IIFE bundle; otherwise preserves top-level identifiers.
+ * @returns Minified (or fallback raw) UTF-8 asset bytes.
+ */
 async function minifyVirtualJs(
     virtualName: string,
     code: string,
@@ -92,6 +163,13 @@ async function minifyVirtualJs(
     return new Uint8Array(new TextEncoder().encode(code));
 }
 
+/**
+ * Minifies an in-memory CSS source string using `Bun.build`, falling back to raw UTF-8 bytes on error.
+ *
+ * @param virtualName - Virtual filename hint passed to `Bun.build`.
+ * @param css - CSS stylesheet source text.
+ * @returns Minified (or fallback raw) UTF-8 asset bytes.
+ */
 async function minifyVirtualCss(
     virtualName: string,
     css: string,
@@ -112,6 +190,14 @@ async function minifyVirtualCss(
     return new Uint8Array(new TextEncoder().encode(css));
 }
 
+/**
+ * Rewrites HTML stylesheet link groups and deferred script groups to point to single hashed bundle URLs.
+ *
+ * @param html - Source HTML document text.
+ * @param cssUrl - Content-hashed CSS bundle URL.
+ * @param jsUrl - Content-hashed JS bundle URL.
+ * @returns Updated HTML document text.
+ */
 function rewriteHtmlAssets(html: string, cssUrl: string, jsUrl: string): string {
     return html
         .replace(
@@ -124,6 +210,13 @@ function rewriteHtmlAssets(html: string, cssUrl: string, jsUrl: string): string 
         );
 }
 
+/**
+ * Reads and concatenates an ordered list of files under a subdirectory of {@link PUBLIC_DIR}.
+ *
+ * @param dir - Subdirectory name inside `public/`.
+ * @param files - Ordered filenames to read and join with newlines.
+ * @returns Concatenated UTF-8 file contents.
+ */
 async function readJoinedFiles(dir: string, files: string[]): Promise<string> {
     const parts = await Promise.all(
         files.map((file) => Bun.file(join(PUBLIC_DIR, dir, file)).text()),
@@ -131,6 +224,11 @@ async function readJoinedFiles(dir: string, files: string[]): Promise<string> {
     return parts.join("\n");
 }
 
+/**
+ * Builds and caches minified, content-hashed CSS/JS bundles and rewritten HTML entrypoints for production.
+ *
+ * @returns A map from public route pathname to {@link CachedAsset}.
+ */
 async function buildProdBundles(): Promise<Map<string, CachedAsset>> {
     const [
         appCssRaw,
@@ -159,6 +257,15 @@ async function buildProdBundles(): Promise<Map<string, CachedAsset>> {
     const now = Date.now();
     const map = new Map<string, CachedAsset>();
 
+    /**
+     * Registers a content-hashed bundle entry in the production asset map.
+     *
+     * @param prefix - Route prefix before the hash suffix.
+     * @param ext - Bundle file extension (`"css"` or `"js"`).
+     * @param bytes - Minified bundle bytes.
+     * @param contentType - MIME `Content-Type` header value.
+     * @returns The generated hashed route URL.
+     */
     const registerBundle = (
         prefix: string,
         ext: "css" | "js",
@@ -221,6 +328,12 @@ async function buildProdBundles(): Promise<Map<string, CachedAsset>> {
     return map;
 }
 
+/**
+ * Retrieves a prebuilt production bundle asset when running in `"prod"` mode.
+ *
+ * @param pathname - Requested URL pathname.
+ * @returns The matching {@link CachedAsset} in production, or `null` in test mode or on miss.
+ */
 export async function getProdBundleAsset(
     pathname: string,
 ): Promise<CachedAsset | null> {
@@ -237,6 +350,18 @@ export async function getProdBundleAsset(
     return prodBundleMap?.get(pathname) ?? null;
 }
 
+/**
+ * Loads, caches, and optionally minifies a static file from disk under {@link PUBLIC_DIR}.
+ *
+ * @remarks
+ * In `"prod"` mode, cached entries are served directly from memory; in `"test"` mode, entries
+ * revalidate against `file.lastModified`.
+ *
+ * @param fullPath - Verified absolute filesystem path to the static asset.
+ * @param contentType - MIME `Content-Type` header value.
+ * @param cacheControl - HTTP `Cache-Control` directive.
+ * @returns The {@link CachedAsset} if the file exists, or `null` otherwise.
+ */
 export async function loadPublicAsset(
     fullPath: string,
     contentType: string,

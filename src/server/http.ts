@@ -2,16 +2,33 @@ import {join, resolve, sep} from "node:path";
 import {type CachedAsset, getProdBundleAsset, isCompressibleType, loadPublicAsset,} from "./assets";
 import {PUBLIC_DIR} from "./config";
 
+/**
+ * Allowed pattern for public CSS asset paths under `/styles/`.
+ */
 const SAFE_CSS_ASSET = /^\/styles\/([a-z0-9_-]{1,64}\.css)$/;
+
+/**
+ * Allowed pattern for public JavaScript asset paths under `/scripts/`.
+ */
 const SAFE_JS_ASSET = /^\/scripts\/([a-z0-9_-]{1,64}\.js)$/;
+
+/**
+ * Allowed pattern for public image asset paths under `/images/`.
+ */
 const SAFE_IMG_ASSET = /^\/images\/([a-z0-9_-]{1,64}\.(svg|png|ico))$/;
 
+/**
+ * Lookup table mapping supported static image file extensions to HTTP `Content-Type` strings.
+ */
 const IMAGE_MIME_TYPES: Record<string, string> = {
     svg: "image/svg+xml; charset=utf-8",
     png: "image/png",
     ico: "image/x-icon",
 };
 
+/**
+ * Default strict HTTP security headers applied to every outgoing response.
+ */
 const SECURITY_HEADERS: Record<string, string> = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
@@ -33,8 +50,17 @@ const SECURITY_HEADERS: Record<string, string> = {
     ].join("; "),
 };
 
+/**
+ * Minimum response body size in bytes before dynamic gzip compression is attempted.
+ */
 const GZIP_MIN_BYTES = 1024;
 
+/**
+ * Checks whether an incoming request advertises `gzip` in its `Accept-Encoding` header.
+ *
+ * @param req - Optional HTTP request object.
+ * @returns `true` if `req` accepts gzip encoding.
+ */
 function acceptsGzip(req?: Request): boolean {
     if (!req) return false;
     return (req.headers.get("accept-encoding") ?? "")
@@ -42,6 +68,13 @@ function acceptsGzip(req?: Request): boolean {
         .includes("gzip");
 }
 
+/**
+ * Evaluates whether an `If-None-Match` header value matches the asset's ETag.
+ *
+ * @param header - Raw `If-None-Match` request header value.
+ * @param etag - Quoted strong ETag string of the target asset.
+ * @returns `true` if the header is `"*"` or contains a matching strong/weak ETag.
+ */
 function etagMatches(header: string | null, etag: string): boolean {
     if (!header) return false;
     if (header.trim() === "*") return true;
@@ -51,6 +84,13 @@ function etagMatches(header: string | null, etag: string): boolean {
         .includes(etag);
 }
 
+/**
+ * Builds an HTTP `200` or `304 Not Modified` response for a {@link CachedAsset}.
+ *
+ * @param asset - Cached static asset metadata and byte buffers.
+ * @param req - Optional request inspected for `If-None-Match` and `Accept-Encoding`.
+ * @returns A constructed HTTP {@link Response}.
+ */
 function buildAssetResponse(asset: CachedAsset, req?: Request): Response {
     if (etagMatches(req?.headers.get("if-none-match") ?? null, asset.etag)) {
         return new Response(null, {
@@ -77,6 +117,12 @@ function buildAssetResponse(asset: CachedAsset, req?: Request): Response {
     return new Response(asset.bytes, {headers});
 }
 
+/**
+ * Applies default strict security headers onto `res` without overwriting existing headers.
+ *
+ * @param res - Outgoing HTTP response to mutate.
+ * @returns The same response instance with security headers ensured.
+ */
 export function withSecurityHeaders(res: Response): Response {
     for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
         if (!res.headers.has(key)) {
@@ -86,6 +132,13 @@ export function withSecurityHeaders(res: Response): Response {
     return res;
 }
 
+/**
+ * Gzip-compresses eligible `200` responses when the client accepts `gzip` and compression shrinks the payload.
+ *
+ * @param req - Incoming HTTP request checked for `Accept-Encoding`.
+ * @param res - Outgoing HTTP response.
+ * @returns Either the original response or a cloned response with compressed bytes and `Content-Encoding: gzip`.
+ */
 export async function maybeCompressResponse(
     req: Request,
     res: Response,
@@ -130,6 +183,14 @@ export async function maybeCompressResponse(
     });
 }
 
+/**
+ * Creates a JSON error response formatted as `{ error }`.
+ *
+ * @param error - Human-readable error message.
+ * @param status - HTTP status code.
+ * @param headers - Optional extra response headers (such as `Retry-After`).
+ * @returns A JSON {@link Response} with the given status code.
+ */
 export function jsonError(
     error: string,
     status: number,
@@ -138,6 +199,13 @@ export function jsonError(
     return Response.json({error}, {status, headers});
 }
 
+/**
+ * Resolves and serves an allowlisted public static asset or production bundle.
+ *
+ * @param pathname - Request URL pathname.
+ * @param req - Optional request used for ETag and gzip negotiation.
+ * @returns A matching static asset response, or `null` when the path is unrecognized, unsafe, or missing.
+ */
 export async function servePublicAsset(
     pathname: string,
     req?: Request,
@@ -187,6 +255,12 @@ export async function servePublicAsset(
     return asset ? buildAssetResponse(asset, req) : null;
 }
 
+/**
+ * Serves a JPEG file from disk with immutable one-year caching headers.
+ *
+ * @param filePath - Verified filesystem path to the JPEG file.
+ * @returns A streaming {@link Response} with `Content-Type: image/jpeg`.
+ */
 export function serveJpegFile(filePath: string): Response {
     return new Response(Bun.file(filePath), {
         headers: {

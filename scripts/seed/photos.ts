@@ -7,19 +7,39 @@ import {CATEGORIES, type Category} from "../../src/server/config";
 import {runPool} from "../../src/shared/pool";
 import {mapDummyCategory} from "./data";
 
+/**
+ * Minimal product entry returned by the DummyJSON products API for seed photo sourcing.
+ */
 export interface DummyProduct {
+    /** Numeric DummyJSON product identifier. */
     id: number;
+    /** Product title. */
     title: string;
+    /** Product description text. */
     description: string;
+    /** DummyJSON category slug. */
     category: string;
+    /** Remote image URLs associated with the product. */
     images: string[];
 }
 
+/**
+ * Output of {@link buildPhotoPool} organizing saved seed image filenames by category and flat pool.
+ */
 export interface PhotoPoolResult {
+    /** Multi-image filename groups keyed by Dolphin Drop {@link Category}. */
     categoryImageSets: Record<Category, string[][]>;
+    /** Flat list of all saved or reused image filenames available for seeding. */
     allSavedImages: string[];
 }
 
+/**
+ * Downloads a remote binary image with a request timeout and minimum byte-length check.
+ *
+ * @param url - Remote image URL to fetch.
+ * @param timeoutMs - Abort timeout in milliseconds.
+ * @returns Raw response bytes when `>= 512` bytes and HTTP `2xx`, otherwise `null`.
+ */
 async function fetchBuffer(
     url: string,
     timeoutMs = 15000,
@@ -38,6 +58,13 @@ async function fetchBuffer(
     }
 }
 
+/**
+ * Deletes previously seeded `seed-*` database rows, full uploads, and thumbnail files.
+ *
+ * @param db - Target SQLite database handle.
+ * @param uploadDir - Directory containing full-size uploaded images.
+ * @param thumbDir - Directory containing generated image thumbnails.
+ */
 export async function cleanExistingSeedData(
     db: Database,
     uploadDir: string,
@@ -61,12 +88,26 @@ export async function cleanExistingSeedData(
     ]);
 }
 
+/**
+ * Reuses an already-downloaded seed image on disk or downloads and processes it via `saveImageBuffer`.
+ *
+ * @param url - Remote image URL.
+ * @param filename - Target `.jpg` filename inside `uploadDir`.
+ * @param uploadDir - Directory where processed full images are stored.
+ * @param saveImageBuffer - Image compression and persistence callback.
+ * @returns Metadata indicating the saved filename and whether a download occurred, or `null` on failure.
+ */
 async function fetchOrReuseImage(
     url: string,
     filename: string,
     uploadDir: string,
     saveImageBuffer: (bytes: Uint8Array, filename?: string) => Promise<string>,
-): Promise<{ filename: string; downloaded: boolean } | null> {
+): Promise<{
+    /** Sanitized `.jpg` filename on disk. */
+    filename: string;
+    /** `true` if newly downloaded from `url`, `false` if reused from disk. */
+    downloaded: boolean;
+} | null> {
     if (await Bun.file(join(uploadDir, filename)).exists()) {
         return {filename, downloaded: false};
     }
@@ -80,10 +121,23 @@ async function fetchOrReuseImage(
     }
 }
 
+/**
+ * Builds the local pool of seed photos from DummyJSON, Picsum, and optional cropped variants.
+ *
+ * @remarks
+ * Falls back to any existing image files in `options.uploadDir` if remote downloads yield no photos.
+ *
+ * @param options - Configuration object specifying counts, variant generation, and storage callbacks.
+ * @returns Populated {@link PhotoPoolResult} with per-category groups and all saved filenames.
+ */
 export async function buildPhotoPool(options: {
+    /** Number of sample photos to fetch from Picsum. */
     picsumCount: number;
+    /** Whether to generate cropped and modulated detail photo variants. */
     createVariants: boolean;
+    /** Directory where processed seed JPEG files are stored. */
     uploadDir: string;
+    /** Image compression and persistence callback. */
     saveImageBuffer: (bytes: Uint8Array, filename?: string) => Promise<string>;
 }): Promise<PhotoPoolResult> {
     const {picsumCount, createVariants, uploadDir, saveImageBuffer} = options;
@@ -95,7 +149,10 @@ export async function buildPhotoPool(options: {
             "https://dummyjson.com/products?limit=0&select=id,title,description,category,images",
         );
         if (res.ok) {
-            const json = (await res.json()) as { products: DummyProduct[] };
+            const json = (await res.json()) as {
+                /** Product catalog array returned by DummyJSON. */
+                products: DummyProduct[];
+            };
             products = json.products || [];
         }
     } catch (err) {

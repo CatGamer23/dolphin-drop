@@ -1,9 +1,13 @@
+/** Maximum pixel dimension along either axis for client-side upload pre-scaling. */
 const CLIENT_MAX_IMAGE_DIM = 2400;
+/** Minimum file byte size before client-side pre-scaling is attempted (`1.5` MB). */
 const CLIENT_COMPRESS_MIN_BYTES = 1.5 * 1024 * 1024;
 
 /**
- * @param {File} file
- * @returns {Promise<File>}
+ * Downscales large image files client-side before upload when browser canvas APIs are available.
+ *
+ * @param {File} file - Selected upload file.
+ * @returns {Promise<File>} Resized JPEG `File` if smaller than the original, otherwise the original `file`.
  */
 async function prepareUploadFile(file) {
     if (
@@ -64,6 +68,11 @@ async function prepareUploadFile(file) {
     }
 }
 
+/**
+ * Returns a fresh default listing draft object for the create-item form.
+ *
+ * @returns {{ title: string, category: string, location: string, description: string }} Empty form draft.
+ */
 function emptyDraft() {
     return {
         title: "",
@@ -73,32 +82,66 @@ function emptyDraft() {
     };
 }
 
+/**
+ * Creates the photo-upload queue and admin listing mutation mixin.
+ *
+ * @returns {Record<string, any>} Mixin object merged into {@link dolphinDrop}.
+ */
 function uploaderMixin() {
     return {
+        /** Maximum number of photos allowed per listing. */
         maxPhotos: MAX_PHOTOS_PER_ITEM,
+        /** @type {PhotoPreview[]} Queued photo previews awaiting upload. */
         photoPreviews: [],
+        /** Whether a file drag is currently hovering over the upload dropzone. */
         isDragging: false,
+        /** Whether a create-listing upload request is currently in flight. */
         isSubmitting: false,
+        /** Whether additional photos are currently being appended to an existing listing. */
         isAppendingPhotos: false,
+        /** Whether a photo deletion request is currently in flight. */
         isRemovingPhoto: false,
+        /** Whether an item edit save request is currently in flight. */
         isSavingEdit: false,
+        /** Whether a claim-status toggle request is currently in flight. */
         isUpdatingStatus: false,
+        /** Whether a listing deletion request is currently in flight. */
         isDeletingItem: false,
+        /** Current upload progress percentage (`0..100`). */
         uploadProgress: 0,
+        /** Current form field draft for new listings. */
         draft: emptyDraft(),
 
+        /**
+         * Handles `<input type="file">` selection events and queues chosen photos.
+         *
+         * @param {Event & { target: HTMLInputElement }} event - File input change event.
+         * @returns {void}
+         */
         handleFileSelect(event) {
             const files = Array.from(event.target.files ?? []);
             this.queuePhotoFiles(files);
             event.target.value = "";
         },
 
+        /**
+         * Handles drag-and-drop file drops onto the uploader dropzone.
+         *
+         * @param {DragEvent} event - Drop event carrying dropped files.
+         * @returns {void}
+         */
         handleDrop(event) {
             this.setDragging?.(false);
             const files = Array.from(event.dataTransfer?.files ?? []);
             this.queuePhotoFiles(files);
         },
 
+        /**
+         * Validates, deduplicates, and appends incoming `File` objects to the upload queue.
+         *
+         * @param {File[]} incoming - Candidate files from input or drag-and-drop.
+         * @returns {void}
+         */
         queuePhotoFiles(incoming) {
             this.setError?.("create", "");
 
@@ -136,6 +179,13 @@ function uploaderMixin() {
             this.syncUploaderUi?.();
         },
 
+        /**
+         * Reorders a queued photo preview by shifting it `delta` positions.
+         *
+         * @param {number} idx - Current zero-based index in `photoPreviews`.
+         * @param {number} delta - Relative offset (`-1` or `1`).
+         * @returns {void}
+         */
         moveQueuedPhoto(idx, delta) {
             const target = idx + delta;
             if (target < 0 || target >= this.photoPreviews.length) return;
@@ -146,6 +196,12 @@ function uploaderMixin() {
             this.syncUploaderUi?.();
         },
 
+        /**
+         * Removes a queued photo by index and revokes its preview object URL.
+         *
+         * @param {number} idx - Zero-based index in `photoPreviews`.
+         * @returns {void}
+         */
         removeQueuedPhoto(idx) {
             const [removed] = this.photoPreviews.splice(idx, 1);
             if (removed?.url) {
@@ -154,6 +210,11 @@ function uploaderMixin() {
             this.syncUploaderUi?.();
         },
 
+        /**
+         * Clears all queued photo previews, revokes object URLs, and resets the file input.
+         *
+         * @returns {void}
+         */
         clearQueuedPhotos() {
             for (const photo of this.photoPreviews) {
                 if (photo.url) URL.revokeObjectURL(photo.url);
@@ -164,6 +225,14 @@ function uploaderMixin() {
             this.syncUploaderUi?.();
         },
 
+        /**
+         * Handles API mutation errors, expiring the admin session on HTTP `401`.
+         *
+         * @param {"detail" | "login" | "create"} scope - Error banner target scope.
+         * @param {any} err - Caught error or {@link ApiError}.
+         * @param {string} fallbackMessage - Default message when `err.message` is absent.
+         * @returns {void}
+         */
         handleMutationError(scope, err, fallbackMessage) {
             if (err?.status === 401) {
                 this.expireSession?.();
@@ -173,12 +242,23 @@ function uploaderMixin() {
             this.setError?.(scope, err?.message ?? fallbackMessage);
         },
 
+        /**
+         * Replaces the selected item and matching grid entry with updated server data.
+         *
+         * @param {ItemRecord} data - Updated listing record returned by the server.
+         * @returns {void}
+         */
         applyUpdatedItem(data) {
             this.selectedItem = data;
             this.items = this.items.map((it) => (it.id === data.id ? data : it));
             this.replaceCardInDom?.(data);
         },
 
+        /**
+         * Submits the create-listing form with prepared photos, progress tracking, and grid refresh.
+         *
+         * @returns {Promise<void>}
+         */
         async createItem() {
             if (this.isSubmitting) return;
             this.setError?.("create", "");
@@ -230,6 +310,12 @@ function uploaderMixin() {
             }
         },
 
+        /**
+         * Persists edited metadata fields for the currently selected listing via `PATCH /api/items/:id`.
+         *
+         * @param {Record<string, unknown>} [payload] - Optional explicit field overrides used in tests.
+         * @returns {Promise<void>}
+         */
         async saveItemEdit(payload) {
             if (!this.selectedItem || this.isSavingEdit) return;
             this.setError?.("detail", "");
@@ -264,6 +350,11 @@ function uploaderMixin() {
             }
         },
 
+        /**
+         * Toggles the claim status (`Claimed` / `Unclaimed`) of the currently selected listing.
+         *
+         * @returns {Promise<void>}
+         */
         async toggleItemClaimed() {
             if (!this.selectedItem || this.isUpdatingStatus) return;
             this.setError?.("detail", "");
@@ -291,6 +382,12 @@ function uploaderMixin() {
             }
         },
 
+        /**
+         * Uploads and appends newly selected photos to the currently open listing.
+         *
+         * @param {Event & { target: HTMLInputElement }} event - Append file input change event.
+         * @returns {Promise<void>}
+         */
         async appendPhotosToSelected(event) {
             const files = Array.from(event.target.files ?? []);
             event.target.value = "";
@@ -331,6 +428,12 @@ function uploaderMixin() {
             }
         },
 
+        /**
+         * Deletes a photo from the selected listing and adjusts `modalIndex` to remain in bounds.
+         *
+         * @param {string} [filename] - Optional filename to remove (defaults to active modal photo).
+         * @returns {Promise<void>}
+         */
         async removePhotoFromSelected(filename) {
             const targetName = filename || this.activeModalImage?.();
             if (!this.selectedItem || !targetName || this.isRemovingPhoto) return;
@@ -368,6 +471,12 @@ function uploaderMixin() {
             }
         },
 
+        /**
+         * Permanently deletes a listing via `DELETE /api/items/:id` and updates local grid state.
+         *
+         * @param {string} id - Listing identifier to remove.
+         * @returns {Promise<void>}
+         */
         async removeItem(id) {
             if (this.isDeletingItem) return;
             this.setError?.("detail", "");
@@ -404,11 +513,22 @@ function uploaderMixin() {
             }
         },
 
+        /**
+         * Updates the upload dropzone drag-over visual state.
+         *
+         * @param {boolean} active - Whether files are actively dragged over the dropzone.
+         * @returns {void}
+         */
         setDragging(active) {
             this.isDragging = active;
             this.dom?.dropzone?.classList.toggle("is-dragover", active);
         },
 
+        /**
+         * Re-renders the create-modal preview grid, photo counter, and reorder/remove controls.
+         *
+         * @returns {void}
+         */
         syncUploaderUi() {
             if (!this.dom) return;
             const d = this.dom;
@@ -476,6 +596,11 @@ function uploaderMixin() {
             d.previewGrid.appendChild(frag);
         },
 
+        /**
+         * Syncs the create-listing upload progress bar and submit/cancel button disabled states.
+         *
+         * @returns {void}
+         */
         syncCreateSubmitUi() {
             if (!this.dom) return;
             const d = this.dom;

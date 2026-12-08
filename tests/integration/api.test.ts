@@ -10,7 +10,14 @@ import {insertItem} from "../../src/server/db/mutations";
 import {THUMB_DIR, UPLOAD_DIR} from "../../src/server/images";
 import {makeTestImage} from "../helpers/test-env";
 
+/**
+ * Ephemeral HTTP server instance started for the integration test suite.
+ */
 let server: ReturnType<typeof startServer>;
+
+/**
+ * Base loop-back URL (`http://127.0.0.1:<port>`) pointing to {@link server}.
+ */
 let baseUrl = "";
 
 beforeAll(() => {

@@ -1,5 +1,9 @@
 import type {Category} from "../../src/server/config";
+import type {buildSeedRecords} from "./records";
 
+/**
+ * Sample campus locations used when synthesizing seed lost-and-found listings.
+ */
 export const LOCATIONS = [
     "Grewen Hall — Main Lobby",
     "Grewen Hall — Room 204",
@@ -25,9 +29,17 @@ export const LOCATIONS = [
     "Salt Springs Road Bus Stop",
 ] as const;
 
+/**
+ * Per-category listing title and note templates used by {@link buildSeedRecords}.
+ */
 export const ITEM_TEMPLATES: Record<
     Category,
-    Array<{ title: string; notes: string[] }>
+    Array<{
+        /** Template item title. */
+        title: string;
+        /** Sample intake description notes rotated across records. */
+        notes: string[];
+    }>
 > = {
     Electronics: [
         {
@@ -195,6 +207,9 @@ export const ITEM_TEMPLATES: Record<
     ],
 };
 
+/**
+ * Mapping from DummyJSON product category slugs to Dolphin Drop {@link Category} names.
+ */
 const DUMMY_CATEGORY_MAP: Record<string, Category> = {
     laptops: "Electronics",
     smartphones: "Electronics",
@@ -210,6 +225,12 @@ const DUMMY_CATEGORY_MAP: Record<string, Category> = {
     tops: "Clothing",
 };
 
+/**
+ * Maps a DummyJSON category slug to the nearest Dolphin Drop {@link Category}.
+ *
+ * @param dummyCat - Category slug from the DummyJSON product catalog.
+ * @returns The mapped {@link Category}, or `"Other"` when unrecognized.
+ */
 export function mapDummyCategory(dummyCat: string): Category {
     return DUMMY_CATEGORY_MAP[dummyCat] ?? "Other";
 }

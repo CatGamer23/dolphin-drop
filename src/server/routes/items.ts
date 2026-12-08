@@ -9,13 +9,7 @@ import {
     UPLOAD_CONCURRENCY,
 } from "../config";
 import type {ItemRecord, ItemStatus, SortOrder} from "../db/connection";
-import {
-    deleteItemById,
-    insertItem,
-    type ItemUpdateFields,
-    updateItemById,
-    updateItemImages,
-} from "../db/mutations";
+import {deleteItemById, insertItem, type ItemUpdateFields, updateItemById, updateItemImages,} from "../db/mutations";
 import {getItemById, getStats, isImageReferenced, queryItems} from "../db/queries";
 import {jsonError} from "../http";
 import {deleteStoredImage, sanitizeImageName, saveCompressedImage,} from "../images";

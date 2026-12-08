@@ -48,7 +48,7 @@ type ItemColumnTuple = readonly [
     string,
     string,
     ItemStatus,
-    string | null,
+        string | null,
     string,
     string,
 ];

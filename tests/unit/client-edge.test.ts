@@ -332,12 +332,15 @@ describe("client edge cases, helpers, error paths, and gallery controls", () => 
 
     test("gridMixin handles 0-photo cards, keyboard nav, reduced motion, AbortError, filters, and IntersectionObserver", async () => {
         let observedCallback: ((entries: Array<{ isIntersecting: boolean }>) => void) | null = null;
+
         class MockIO {
             constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) {
                 observedCallback = cb;
             }
+
             observe() {
             }
+
             disconnect() {
             }
         }
@@ -733,13 +736,17 @@ describe("client edge cases, helpers, error paths, and gallery controls", () => 
                 };
                 status = 401;
                 responseText = JSON.stringify({error: "Unauthorized"});
+
                 open() {
                 }
+
                 setRequestHeader() {
                 }
+
                 addEventListener(type: string, fn: () => void) {
                     this.listeners.set(type, fn);
                 }
+
                 send() {
                     this.listeners.get(mode === "http401" ? "load" : mode)?.();
                 }

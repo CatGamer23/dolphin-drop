@@ -181,7 +181,7 @@ function dolphinDrop() {
         },
 
         /**
-         * Applies a {@link PublicConfig} object to state, branding labels, select options, and uploader limits.
+         * Applies a {@link PublicConfig} object to state, branding logo/labels, select options, and uploader limits.
          *
          * @param {PublicConfig} cfg - Public configuration payload from `/api/config`.
          * @returns {void}

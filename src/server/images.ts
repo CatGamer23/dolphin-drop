@@ -206,6 +206,7 @@ function encodeRawToJpeg(
  *
  * @remarks
  * Strips EXIF/GPS metadata, normalizes orientation and sRGB colorspace, removes alpha,
+ * encodes starting at {@link IMAGE_QUALITY} (and thumbnails at {@link THUMB_QUALITY}),
  * and iteratively lowers quality/dimensions if the encoded JPEG exceeds {@link TARGET_MAX_BYTES}.
  *
  * @param rawBytes - Raw uploaded JPEG, PNG, or WebP bytes.
@@ -300,6 +301,9 @@ export async function saveCompressedImage(file: File): Promise<string> {
 
 /**
  * Ensures a thumbnail exists on disk for a stored upload, lazily generating and deduplicating work.
+ *
+ * @remarks
+ * Renders missing thumbnails bounded by {@link THUMB_MAX_DIM} at MozJPEG quality {@link THUMB_QUALITY}.
  *
  * @param filename - Unsanitized image filename requested from `/thumbs/:file`.
  * @returns Absolute path to the JPEG thumbnail, or `null` if invalid, missing, or corrupt.

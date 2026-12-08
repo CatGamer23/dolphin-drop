@@ -212,7 +212,7 @@ function getBrandSignature(): string {
 }
 
 /**
- * Appends runtime brand theme CSS overrides onto `tokens.css` when brand colors are configured.
+ * Appends runtime brand theme CSS overrides onto `tokens.css` when `BRAND_PRIMARY_COLOR` or `BRAND_ACCENT_COLOR` is set.
  *
  * @param css - Raw `tokens.css` contents.
  * @returns Original or augmented CSS string.
@@ -244,6 +244,7 @@ function applyBrandOverridesToIndexHtml(html: string): string {
  * @param contentType - MIME `Content-Type` string.
  * @param cacheControl - HTTP `Cache-Control` directive.
  * @param lastModified - Asset timestamp in milliseconds.
+ * @param brandSignature - Optional branding signature active when the asset was built.
  * @returns Populated {@link CachedAsset} record.
  */
 function buildCachedAsset(
@@ -502,7 +503,7 @@ export async function getProdBundleAsset(
  *
  * @remarks
  * In `"prod"` mode, cached entries are served directly from memory; in `"test"` mode, entries
- * revalidate against `file.lastModified`.
+ * revalidate against `file.lastModified` and the active brand configuration signature.
  *
  * @param fullPath - Verified absolute filesystem path to the static asset.
  * @param contentType - MIME `Content-Type` header value.

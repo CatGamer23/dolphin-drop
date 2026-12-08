@@ -160,7 +160,7 @@ export const TARGET_MAX_BYTES =
     parsePositiveNumber(process.env.TARGET_MAX_MB, 12, 0.5, 100) * 1024 * 1024;
 
 /**
- * Maximum pixel dimension along either axis for stored full-size JPEGs (from `MAX_IMAGE_DIM`).
+ * Maximum pixel dimension along either axis for stored full-size JPEGs (from `MAX_IMAGE_DIM`, default `2400`, clamped to `320..8000`).
  */
 export const START_MAX_DIM = parsePositiveInt(
     process.env.MAX_IMAGE_DIM,

@@ -4,13 +4,17 @@ import {join} from "node:path";
 
 const PUBLIC_DIR = join(import.meta.dir, "..", "..", "public");
 const html = readFileSync(join(PUBLIC_DIR, "index.html"), "utf8");
+const galleryHtml = readFileSync(join(PUBLIC_DIR, "gallery.html"), "utf8");
 const tokensCss = readFileSync(join(PUBLIC_DIR, "styles", "tokens.css"), "utf8");
 const cardsCss = readFileSync(join(PUBLIC_DIR, "styles", "cards.css"), "utf8");
+const modalsCss = readFileSync(join(PUBLIC_DIR, "styles", "modals.css"), "utf8");
+const galleryCss = readFileSync(join(PUBLIC_DIR, "styles", "gallery.css"), "utf8");
 const css = [
     tokensCss,
     readFileSync(join(PUBLIC_DIR, "styles", "layout.css"), "utf8"),
     cardsCss,
-    readFileSync(join(PUBLIC_DIR, "styles", "modals.css"), "utf8"),
+    modalsCss,
+    galleryCss,
 ].join("\n");
 const appJs = readFileSync(join(PUBLIC_DIR, "scripts", "app.js"), "utf8");
 const clientScripts = [
@@ -38,7 +42,7 @@ function loadClientApp(
     const revokedUrls: string[] = [];
     let urlSeq = 0;
 
-    const mockWindow = {
+    const mockWindow: Record<string, any> = {
         matchMedia: () => ({
             matches: false,
         }),
@@ -47,16 +51,23 @@ function loadClientApp(
     };
 
     const mockDoc: {
+        title: string;
         documentElement: { dataset: Record<string, string>; classList?: unknown };
         querySelector: () => unknown;
     } = {
+        title: "Dolphin Drop",
         documentElement: {dataset},
         querySelector: () => null,
     };
 
-    const mockUrl = {
-        createObjectURL: () => `blob:mock-${++urlSeq}`,
-        revokeObjectURL: (u: string) => revokedUrls.push(u),
+    const mockUrl = class extends URL {
+        static override createObjectURL() {
+            return `blob:mock-${++urlSeq}`;
+        }
+
+        static override revokeObjectURL(u: string) {
+            revokedUrls.push(u);
+        }
     };
 
     const factory = new Function(
@@ -93,7 +104,7 @@ function loadClientApp(
         if (fn) fn();
     };
 
-    return {vm, mockDoc, dataset, localStorage, sessionStorage, revokedUrls};
+    return {vm, mockWindow, mockDoc, dataset, localStorage, sessionStorage, revokedUrls};
 }
 
 describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
@@ -107,17 +118,28 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
     });
 
     test("index.html adheres to strict CSP with zero inline scripts, styles, or handlers", () => {
+        expect(html).toContain("<title>Dolphin Drop</title>");
         expect(html).not.toContain("axios");
-        // No inline <script> bodies
-        const scriptTags = [
-            ...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi),
-        ];
-        for (const [, , body] of scriptTags) {
-            expect(body?.trim()).toBe("");
+        // No inline <script> bodies in index.html or gallery.html
+        for (const docHtml of [html, galleryHtml]) {
+            const scriptTags = [
+                ...docHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi),
+            ];
+            for (const [, , body] of scriptTags) {
+                expect(body?.trim()).toBe("");
+            }
+            expect(docHtml).not.toMatch(/\s:?style=/i);
+            expect(docHtml).not.toMatch(/\son[a-z]+=/i);
         }
-        // No style="", :style="", or inline on*="" event handlers
-        expect(html).not.toMatch(/\s:?style=/i);
-        expect(html).not.toMatch(/\son[a-z]+=/i);
+        expect(galleryHtml).toContain("<title>Dolphin Drop</title>");
+        expect(galleryHtml).not.toContain("<header");
+        expect(galleryHtml).toContain('id="gallery-back-btn"');
+        expect(galleryHtml).toContain('id="gallery-dots"');
+        expect(galleryHtml).not.toContain('id="gallery-thumbs"');
+        expect(galleryHtml).toMatch(/<script\b[^>]*src="\/scripts\/gallery\.js"[^>]*>/i);
+        expect(html).toContain('id="brand-subtitle-compact"');
+        expect(html).toContain('id="theme-select"');
+        expect(galleryHtml).toContain("<svg");
         expect(html).toMatch(/<script\b[^>]*src="\/scripts\/app\.js"[^>]*>/i);
         expect(html).toMatch(/<link\b[^>]*href="\/styles\/tokens\.css"[^>]*>/i);
         expect(html).toContain('class="progress-bar"');
@@ -135,6 +157,19 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         expect(css).toContain(".card-exiting");
         expect(css).toContain(".theme-slider");
         expect(css).toContain(".is-theme-transitioning");
+        expect(modalsCss).toContain(".stage-nav:active:not(:disabled)");
+        expect(modalsCss).toContain("transform: translateY(-50%)");
+        expect(css).toContain(".theme-select");
+        expect(css).toContain(".brand-subtitle-compact");
+        expect(css).toContain("text-overflow: ellipsis");
+        expect(galleryCss).toContain("height: 100dvh");
+        expect(galleryCss).toContain("min-height: 0");
+        expect(galleryCss).toContain("justify-content: center");
+        expect(galleryCss).not.toContain("min-height: 100vh");
+        expect(galleryCss).toContain("display: flex");
+        expect(modalsCss).toContain(".sheet-header-meta .badge-status");
+        expect(css).toContain(".dot:hover:not(.is-active)");
+        expect(galleryCss).toContain(".gallery-dots .dot:hover:not(.is-active)");
     });
 
     test("app.js pre-paint bootstrap resolves light, dark, and system theme preferences", () => {
@@ -277,7 +312,7 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         expect(fallbackAnimCalls).toBe(2);
 
         // Wait for close animation timer to clear selectedItem
-        await new Promise((r) => setTimeout(r, 240));
+        await new Promise((r) => setTimeout(r, 300));
         expect(vm.selectedItem).toBeNull();
         expect(vm2.selectedItem).toBeNull();
     });
@@ -813,13 +848,16 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         expect(cardTrack.classList.contains("is-dragging")).toBe(false);
         expect(cardTrack.style.transform).toBe("translate3d(-200%, 0, 0)");
 
-        // Modal carousel slides on navigation without sliding on initial open
+        // Modal carousel is independent of card carousel and starts at photo 0
         vm.openItem(vm.items[0]);
         const modalTrack = byId.get("detail-track")!;
         expect(modalTrack.children.length).toBe(3);
-        expect(modalTrack.style.transform).toBe("translate3d(-200%, 0, 0)");
-        vm.prevModalImage();
+        expect(modalTrack.style.transform).toBe("translate3d(-0%, 0, 0)");
+        vm.nextModalImage();
         expect(modalTrack.style.transform).toBe("translate3d(-100%, 0, 0)");
+        // Cycling modal does not change the card behind it
+        expect(vm.cardIndex(vm.items[0])).toBe(2);
+        expect(cardTrack.style.transform).toBe("translate3d(-200%, 0, 0)");
         vm.closeItem();
 
         // Subsequent search does NOT flash skeleton or hide statsCounts
@@ -1082,7 +1120,7 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             });
             expect(vm.selectedItem.images).toEqual(["u1.jpg", "u2.jpg", "u3.jpg"]);
             expect(vm.modalIndex).toBe(1);
-            expect(vm.cardIndex(appendedItem)).toBe(1);
+            expect(vm.cardIndex(appendedItem)).toBe(0);
         } finally {
             globalWithXhr.XMLHttpRequest = prevXhr;
         }
@@ -1267,7 +1305,7 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         expect(vm.dom.detailCounter.hidden).toBe(true);
         expect(focusLog.at(-1)).toBe("detail-sheet");
         vm.closeItem();
-        await new Promise((r) => setTimeout(r, 240));
+        await new Promise((r) => setTimeout(r, 300));
 
         const multiPhotoItem = {
             ...singlePhotoItem,
@@ -1282,7 +1320,7 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         vm.handleKeydown({key: "Home", preventDefault: () => {}});
         expect(vm.modalIndex).toBe(0);
         vm.closeItem();
-        await new Promise((r) => setTimeout(r, 240));
+        await new Promise((r) => setTimeout(r, 300));
         expect(focusLog.at(-1)).toBe("card-multi-1");
     });
 
@@ -1349,5 +1387,530 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         expect(emptyTitle.textContent).toBe("Could not load listings");
         expect(emptyBody.textContent).toBe("Network unavailable");
         expect(emptyClearBtn.hidden).toBe(true);
+    });
+
+    test("stale session validation, config sync, edit, photo removal, claim delay, inline delete confirm, and deep-link copy work", async () => {
+        let itemState = {
+            id: "item-99",
+            title: "Silver Bottle",
+            category: "Bags & Bottles",
+            location: "Library",
+            description: "Scratched cap",
+            status: "Unclaimed" as "Unclaimed" | "Claimed",
+            claimed_at: null as string | null,
+            images: ["p1.jpg", "p2.jpg"],
+            created_at: "2026-12-01T12:00:00.000Z",
+        };
+        let nextPatchUnauthorized = false;
+
+        const {vm, mockWindow, mockDoc, sessionStorage} = loadClientApp(
+            async (url: string, init?: RequestInit) => {
+                if (url === "/api/session") {
+                    return Response.json({authenticated: false});
+                }
+                if (url === "/api/config") {
+                    return Response.json({
+                        appName: "Campus Drop",
+                        appSubtitle: "Lost & Found",
+                        campusName: "Test College",
+                        categories: ["Tech", "Bags & Bottles", "Other"],
+                        maxFilesPerItem: 6,
+                        maxUploadMb: 25,
+                        pageSize: 20,
+                        claimDeleteDelayHours: 24,
+                    });
+                }
+                if (url === "/api/items/item-99" && (!init?.method || init.method === "GET")) {
+                    return Response.json(itemState);
+                }
+                if (url === "/api/items/item-99" && init?.method === "PATCH") {
+                    if (nextPatchUnauthorized) {
+                        return Response.json({error: "Unauthorized"}, {status: 401});
+                    }
+                    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+                    itemState = {
+                        ...itemState,
+                        title: (body.title as string) ?? itemState.title,
+                        category: (body.category as string) ?? itemState.category,
+                        location: (body.location as string) ?? itemState.location,
+                        description: (body.description as string) ?? itemState.description,
+                        status: (body.status as "Unclaimed" | "Claimed") ?? itemState.status,
+                        claimed_at:
+                            body.status === "Claimed"
+                                ? new Date().toISOString()
+                                : body.status === "Unclaimed"
+                                    ? null
+                                    : itemState.claimed_at,
+                    };
+                    return Response.json(itemState);
+                }
+                if (url === "/api/items/item-99/photos/p1.jpg" && init?.method === "DELETE") {
+                    itemState = {
+                        ...itemState,
+                        images: itemState.images.filter((x) => x !== "p1.jpg"),
+                    };
+                    return Response.json(itemState);
+                }
+                if (url === "/api/items/item-99" && init?.method === "DELETE") {
+                    return new Response(null, {status: 204});
+                }
+                if (url.startsWith("/api/stats")) {
+                    return Response.json({totalItems: 1, totalPhotos: 1, categories: {}});
+                }
+                return Response.json({items: [itemState], total: 1, hasMore: false, queryMs: 0.5});
+            },
+        );
+
+        const replacedUrls: string[] = [];
+        mockWindow.location = {
+            href: "http://localhost:3000/?item=item-99",
+            search: "?item=item-99",
+        };
+        mockWindow.history = {
+            replaceState: (_state: unknown, _title: string, nextUrl: string) => {
+                replacedUrls.push(nextUrl);
+                const parsed = new URL(nextUrl);
+                mockWindow.location.href = parsed.toString();
+                mockWindow.location.search = parsed.search;
+            },
+        };
+
+        const copiedTexts: string[] = [];
+        const prevNav = (globalThis as { navigator?: unknown }).navigator;
+        (globalThis as { navigator?: unknown }).navigator = {
+            clipboard: {
+                writeText: async (text: string) => {
+                    copiedTexts.push(text);
+                },
+            },
+        };
+
+        try {
+            const makeDomStub = () => ({
+                setAttribute: () => {},
+                addEventListener: () => {},
+                append: () => {},
+                appendChild: () => {},
+                style: {},
+            });
+            Object.assign(mockDoc, {
+                createElement: () => makeDomStub(),
+                createDocumentFragment: () => makeDomStub(),
+            });
+            const copyClasses = new Set<string>();
+            const copyBtn = {
+                offsetWidth: 100,
+                classList: {
+                    add: (c: string) => copyClasses.add(c),
+                    remove: (c: string) => copyClasses.delete(c),
+                    contains: (c: string) => copyClasses.has(c),
+                },
+            };
+            const copyLabel = {textContent: "Copy Link"};
+            const deleteBtn = {
+                hidden: false,
+                disabled: false,
+                textContent: "",
+                getAnimations: () => [],
+                animate: () => ({}),
+            };
+            const deleteConfirm = {
+                hidden: true,
+                getAnimations: () => [],
+                animate: () => {
+                    const anim = {onfinish: null as null | (() => void), oncancel: null};
+                    setTimeout(() => anim.onfinish?.(), 10);
+                    return anim;
+                },
+            };
+            const deleteConfirmBtn = {disabled: false, textContent: "Yes, Remove"};
+            const deleteCancelBtn = {disabled: false, focus: () => {}};
+            const editBtnAnims: unknown[] = [];
+            const saveBtnAnims: unknown[] = [];
+            const claimBtnAnims: unknown[] = [];
+            let editModeRect = false;
+
+            let trackRebuildCount = 0;
+            let sheetScrolledTo = -1;
+            const detailSheetObj = {
+                scrollTop: 0,
+                scrollTo: (opts: { top?: number }) => {
+                    sheetScrolledTo = opts.top ?? 0;
+                },
+                getBoundingClientRect: () => ({left: 0, top: 0, bottom: 500, width: 500, height: 500}),
+                getAnimations: () => [],
+            };
+            vm.dom = {
+                brandTitle: {textContent: ""},
+                brandSubtitle: {textContent: ""},
+                brandLogo: {alt: ""},
+                categoryFilter: {value: "", options: [{value: ""}], remove: () => {}, appendChild: () => {}},
+                createCategory: {value: "", replaceChildren: () => {}, appendChild: () => {}},
+                detailEditCategory: {value: "", replaceChildren: () => {}, appendChild: () => {}},
+                maxPhotosLabel: {textContent: ""},
+                maxUploadMbLabel: {textContent: ""},
+                loginOpenBtn: {hidden: false},
+                adminActions: {hidden: true},
+                createOpenBtn: {focus: () => {}},
+                toolbar: {querySelectorAll: () => []},
+                clearPhotosBtn: {hidden: true},
+                dropzoneSub: {textContent: ""},
+                previewGrid: {hidden: true, replaceChildren: () => {}},
+                detailOverlay: {hidden: true, getAnimations: () => []},
+                detailSheet: detailSheetObj,
+                detailCategory: {textContent: ""},
+                detailStatusBadge: {textContent: "", className: ""},
+                detailDate: {textContent: ""},
+                detailCopyLinkBtn: copyBtn,
+                detailCopyLinkLabel: copyLabel,
+                detailTitle: {textContent: ""},
+                detailLocation: {textContent: ""},
+                detailDescription: {textContent: ""},
+                detailContent: {hidden: false, animate: () => {}},
+                detailEditForm: {
+                    hidden: true,
+                    animate: () => {},
+                    getBoundingClientRect: () => ({top: 220, bottom: 420}),
+                },
+                detailEditTitle: {value: "", focus: () => {}},
+                detailEditLocation: {value: ""},
+                detailEditDescription: {value: ""},
+                detailEditBtn: {
+                    textContent: "",
+                    disabled: false,
+                    focus: () => {},
+                    getAnimations: () => [],
+                    getBoundingClientRect: () => ({left: 0, top: 0, width: 110, height: 36}),
+                    animate: (kf: unknown) => {
+                        editBtnAnims.push(kf);
+                        return {};
+                    },
+                },
+                detailEditSaveBtn: {
+                    hidden: true,
+                    textContent: "",
+                    disabled: false,
+                    getAnimations: () => [],
+                    getBoundingClientRect: () => ({left: 120, top: 0, width: 120, height: 36}),
+                    animate: (kf: unknown) => {
+                        saveBtnAnims.push(kf);
+                        return {};
+                    },
+                },
+                detailAdminBar: {
+                    hidden: true,
+                    querySelectorAll: () => [],
+                    getBoundingClientRect: () => ({left: 0, top: 630, bottom: 670, width: 400, height: 36}),
+                },
+                detailClaimBtn: {
+                    textContent: "",
+                    disabled: false,
+                    classList: {toggle: () => {}},
+                    getAnimations: () => [],
+                    getBoundingClientRect: () => ({
+                        left: editModeRect ? 250 : 120,
+                        top: 0,
+                        width: 130,
+                        height: 36,
+                    }),
+                    animate: (kf: unknown) => {
+                        claimBtnAnims.push(kf);
+                        return {};
+                    },
+                },
+                detailCarousel: {hidden: false},
+                detailTrack: {
+                    classList: {add: () => {}, remove: () => {}},
+                    style: {},
+                    offsetWidth: 0,
+                    replaceChildren: () => {
+                        trackRebuildCount += 1;
+                    },
+                    appendChild: () => {},
+                    querySelectorAll: () => [],
+                },
+                detailPrevBtn: {hidden: false},
+                detailNextBtn: {hidden: false},
+                detailCounter: {hidden: false, textContent: ""},
+                detailThumbs: {hidden: false, replaceChildren: () => {}, appendChild: () => {}, querySelectorAll: () => []},
+                detailAppendWrap: {
+                    hidden: true,
+                    getBoundingClientRect: () => ({top: 680, bottom: 730, height: 50}),
+                },
+                detailAppendLabel: {hidden: false},
+                detailSlotsLeft: {textContent: ""},
+                detailAppendInput: {disabled: false},
+                detailAppendStatus: {hidden: true, textContent: ""},
+                detailFullLink: {hidden: true, href: "", textContent: ""},
+                detailDeleteArea: {
+                    hidden: true,
+                    querySelectorAll: () => [],
+                    getBoundingClientRect: () => ({top: 740, bottom: 790, height: 50}),
+                },
+                detailDeleteBtn: deleteBtn,
+                detailDeleteConfirm: deleteConfirm,
+                detailDeleteCancelBtn: deleteCancelBtn,
+                detailDeleteConfirmBtn: deleteConfirmBtn,
+                detailError: {hidden: true, textContent: ""},
+                emptyState: {hidden: true},
+                emptySearchIcon: {hidden: true},
+                emptyBoxIcon: {hidden: false},
+                emptyTitle: {textContent: ""},
+                emptyBody: {textContent: ""},
+                emptyClearBtn: {hidden: true},
+                skeletonGrid: {hidden: true},
+                itemsGrid: {hidden: false, children: [], classList: {remove: () => {}}},
+                loadingLabel: {hidden: true},
+                statsCounts: {hidden: false},
+                shownCount: {textContent: ""},
+                totalCount: {textContent: ""},
+                queryMsPill: {hidden: true, textContent: ""},
+                resetFiltersBtn: {hidden: true},
+                loadMoreWrap: {hidden: true},
+                loadMoreBtn: {disabled: false, textContent: ""},
+            };
+
+            // 1. Stale session cleared by validateSession()
+            vm.token = "stale-tok";
+            sessionStorage.setItem("dd_token", "stale-tok");
+            await vm.validateSession();
+            expect(vm.token).toBe("");
+            expect(sessionStorage.getItem("dd_token")).toBeNull();
+
+            // 2. Centralized config updates client limits & branding (title stays baseTitle)
+            await vm.fetchConfig();
+            expect(vm.maxPhotos).toBe(6);
+            expect(vm.maxUploadMb).toBe(25);
+            expect(vm.pageSize).toBe(20);
+            expect(vm.claimDeleteDelayHours).toBe(24);
+            expect(vm.dom.brandTitle.textContent).toBe("Campus Drop");
+            expect(mockDoc.title).toBe("Campus Drop");
+
+            // 3. Deep link opens item, updates title to "Base — Item Title", & preserves photo index in gallery link
+            await vm.openDeepLinkedItem();
+            expect(vm.modalOpen).toBe(true);
+            expect(vm.selectedItem?.id).toBe("item-99");
+            expect(mockDoc.title).toBe("Campus Drop \u2014 Silver Bottle");
+            expect(vm.dom.detailFullLink.href).toBe("/gallery?item=item-99&photo=0");
+            expect(vm.dom.detailFullLink.textContent).toBe("Open Full Photos in New Tab");
+            vm.nextModalImage();
+            expect(vm.dom.detailFullLink.href).toBe("/gallery?item=item-99&photo=1");
+            vm.prevModalImage();
+
+            await vm.copySelectedItemLink();
+            expect(copiedTexts[0]).toContain("item=item-99");
+            expect(copyClasses.has("is-copied")).toBe(true);
+            expect(copyLabel.textContent).toBe("Copied");
+
+            // 4. Admin edit (opens space between Edit & Claim + scrolls into view), photo removal, claim without track flicker
+            vm.token = "valid-admin";
+            vm.items = [itemState];
+            vm.renderDetailModal();
+            const rebuildsAfterLogin = trackRebuildCount;
+
+            const origSyncDetailAdmin = vm.syncDetailAdminUi.bind(vm);
+            vm.syncDetailAdminUi = () => {
+                editModeRect = vm.isEditingItem;
+                origSyncDetailAdmin();
+            };
+
+            vm.openItemEdit();
+            expect(vm.isEditingItem).toBe(true);
+            expect(vm.dom.detailEditSaveBtn.hidden).toBe(false);
+            expect(saveBtnAnims.length).toBe(1);
+            expect(claimBtnAnims.length).toBe(1);
+            expect((claimBtnAnims[0] as Array<{ transform: string }>)[0]?.transform).toContain("-130.0px");
+            // Scrolls down far enough to include add-photos, open-full-photos & delete area (790 - (500 - 28) = 318, clamped by maxShift 220 - 16 = 204)
+            expect(sheetScrolledTo).toBe(204);
+
+            vm.dom.detailEditTitle.value = "Gold Bottle";
+            await vm.saveItemEdit();
+            expect(vm.isEditingItem).toBe(false);
+            expect(vm.dom.detailEditSaveBtn.hidden).toBe(true);
+            expect(vm.selectedItem.title).toBe("Gold Bottle");
+            expect(mockDoc.title).toBe("Campus Drop \u2014 Gold Bottle");
+            // Editing text does not rebuild/flicker carousel DOM
+            expect(trackRebuildCount).toBe(rebuildsAfterLogin);
+
+            // Removing down to 1 photo rebuilds track and keeps thumbnail strip visible for admin X button
+            await vm.removePhotoFromSelected("p1.jpg");
+            expect(vm.selectedItem.images).toEqual(["p2.jpg"]);
+            expect(vm.dom.detailThumbs.hidden).toBe(false);
+            expect(vm.dom.detailFullLink.textContent).toBe("Open Full Photo in New Tab");
+            const rebuildsAfterPhotoDel = trackRebuildCount;
+
+            // Unclaimed -> combined delete button disabled with disclaimer; Claimed within 24h -> countdown text, zero track rebuild
+            expect(deleteBtn.disabled).toBe(true);
+            expect(deleteBtn.textContent).toContain("Mark Claimed");
+            await vm.toggleItemClaimed();
+            expect(vm.selectedItem.status).toBe("Claimed");
+            expect(trackRebuildCount).toBe(rebuildsAfterPhotoDel);
+            expect(deleteBtn.disabled).toBe(true);
+            expect(deleteBtn.textContent).toContain("Remove Unlocks in");
+
+            // Once delay is 0 -> combined delete button unlocks and inline animated confirm toggles cleanly
+            vm.claimDeleteDelayHours = 0;
+            vm.syncDetailAdminUi();
+            expect(deleteBtn.disabled).toBe(false);
+            expect(deleteBtn.textContent).toBe("Remove Listing");
+            vm.beginDeleteConfirm();
+            expect(vm.confirmingDelete).toBe(true);
+            expect(deleteConfirm.hidden).toBe(false);
+
+            vm.cancelDeleteConfirm();
+            expect(vm.confirmingDelete).toBe(false);
+            expect(deleteBtn.hidden).toBe(false);
+
+            vm.beginDeleteConfirm();
+            await vm.removeItem("item-99");
+            expect(vm.modalOpen).toBe(false);
+            expect(vm.items.length).toBe(0);
+            expect(replacedUrls.at(-1)).not.toContain("item=item-99");
+            expect(mockDoc.title).toBe("Campus Drop");
+
+            // 5. 401 on mutation clears token
+            vm.token = "expired-tok";
+            vm.selectedItem = itemState;
+            nextPatchUnauthorized = true;
+            await vm.toggleItemClaimed();
+            expect(vm.token).toBe("");
+            expect(vm.errorMsg).toContain("Session expired");
+        } finally {
+            (globalThis as { navigator?: unknown }).navigator = prevNav;
+        }
+    });
+
+    test("gallery.js closes tab on Escape and Back button, and renders clickable dots", async () => {
+        const galleryJs = readFileSync(join(PUBLIC_DIR, "scripts", "gallery.js"), "utf8");
+        const apiJs = readFileSync(join(PUBLIC_DIR, "scripts", "api.js"), "utf8");
+        const carouselJs = readFileSync(join(PUBLIC_DIR, "scripts", "carousel.js"), "utf8");
+        const storage = createStorage();
+        const listeners = new Map<string, Array<(evt: unknown) => void>>();
+        let closeCalls = 0;
+
+        const makeStub = (id = "") => {
+            const node: Record<string, any> = {
+                id,
+                hidden: false,
+                style: {},
+                children: [] as unknown[],
+                classList: {
+                    active: false,
+                    add: () => {},
+                    remove: () => {},
+                    toggle: (_c: string, f: boolean) => {
+                        node.classList.active = f;
+                    },
+                },
+                setAttribute: () => {},
+                append: (...items: unknown[]) => {
+                    for (const item of items) {
+                        const obj = item as { id?: string; children?: unknown[] };
+                        if (obj?.id === "frag" && Array.isArray(obj.children)) {
+                            node.children.push(...obj.children);
+                        } else {
+                            node.children.push(item);
+                        }
+                    }
+                },
+                appendChild: (c: unknown) => {
+                    node.append(c);
+                    return c;
+                },
+                replaceChildren: () => {
+                    node.children = [];
+                },
+                querySelectorAll: () => node.children,
+                addEventListener: (type: string, fn: (evt: unknown) => void) => {
+                    const list = listeners.get(`${id}:${type}`) ?? [];
+                    list.push(fn);
+                    listeners.set(`${id}:${type}`, list);
+                },
+            };
+            return node;
+        };
+
+        const els = new Map<string, Record<string, any>>();
+        for (const id of [
+            "gallery-error",
+            "gallery-error-msg",
+            "gallery-viewer",
+            "gallery-stage",
+            "gallery-back-btn",
+            "gallery-track",
+            "gallery-prev-btn",
+            "gallery-next-btn",
+            "gallery-dots",
+        ]) {
+            els.set(id, makeStub(id));
+        }
+
+        const mockWin: Record<string, any> = {
+            closed: false,
+            close: () => {
+                closeCalls += 1;
+                mockWin.closed = true;
+            },
+            history: {length: 1, replaceState: () => {}, back: () => {}},
+            location: {
+                href: "http://localhost:3000/gallery?item=g-1&photo=1",
+                search: "?item=g-1&photo=1",
+                assign: () => {},
+            },
+            matchMedia: () => ({matches: false, addEventListener: () => {}}),
+            addEventListener: (type: string, fn: (evt: unknown) => void) => {
+                const list = listeners.get(`win:${type}`) ?? [];
+                list.push(fn);
+                listeners.set(`win:${type}`, list);
+            },
+            localStorage: storage,
+        };
+        const mockDoc: Record<string, any> = {
+            title: "Dolphin Drop",
+            documentElement: {dataset: {}},
+            getElementById: (id: string) => els.get(id) ?? null,
+            createElement: () => makeStub("el"),
+            createDocumentFragment: () => makeStub("frag"),
+        };
+
+        const factory = new Function(
+            "window",
+            "document",
+            "localStorage",
+            "fetch",
+            `${apiJs}; ${carouselJs}; ${galleryJs}; return galleryViewer;`,
+        );
+        const viewer = factory(mockWin, mockDoc, storage, async (url: string) => {
+            if (url === "/api/config") {
+                return Response.json({appName: "Dolphin Drop"});
+            }
+            return Response.json({
+                id: "g-1",
+                title: "Blue Umbrella",
+                images: ["1.jpg", "2.jpg", "3.jpg"],
+            });
+        })();
+
+        await viewer.init();
+        expect(mockDoc.title).toBe("Dolphin Drop \u2014 Blue Umbrella");
+        expect(viewer.index).toBe(1);
+        const dotNodes = els.get("gallery-dots")!.children as Array<{ id: string }>;
+        expect(dotNodes.length).toBe(3);
+
+        // Clicking dot 3 skips to index 2
+        listeners.get("el:click")?.[2]?.({});
+        expect(viewer.index).toBe(2);
+
+        // Escape triggers closeTab()
+        let escPrevented = false;
+        listeners.get("win:keydown")?.forEach((fn) =>
+            fn({key: "Escape", preventDefault: () => { escPrevented = true; }}),
+        );
+        expect(escPrevented).toBe(true);
+        expect(closeCalls).toBe(1);
+
+        // Back button also triggers closeTab()
+        listeners.get("gallery-back-btn:click")?.forEach((fn) => fn({}));
+        expect(closeCalls).toBe(2);
     });
 });

@@ -6,6 +6,7 @@ import sharp from "sharp";
 import {startServer} from "../../src/server/app";
 import {clearLoginFailures} from "../../src/server/auth";
 import {db} from "../../src/server/db/connection";
+import {insertItem} from "../../src/server/db/mutations";
 import {THUMB_DIR, UPLOAD_DIR} from "../../src/server/images";
 import {makeTestImage} from "../helpers/test-env";
 
@@ -32,6 +33,7 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
     test("serves HTML/CSS/JS and branding assets with strict security headers", async () => {
         for (const path of [
             "/",
+            "/gallery",
             "/favicon.ico",
             "/images/favicon.png",
             "/images/lemoyne-logo.svg",
@@ -39,10 +41,12 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
             "/styles/layout.css",
             "/styles/cards.css",
             "/styles/modals.css",
+            "/styles/gallery.css",
             "/scripts/api.js",
             "/scripts/carousel.js",
             "/scripts/uploader.js",
             "/scripts/app.js",
+            "/scripts/gallery.js",
         ]) {
             const res = await fetch(`${baseUrl}${path}`);
             expect(res.status).toBe(200);
@@ -229,18 +233,190 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
         expect(listRes.total).toBe(1);
         expect(listRes.items[0].images.length).toBe(5);
 
+        // Public config, single-item lookup, and session validation
+        const cfgRes = await fetch(`${baseUrl}/api/config`).then((r) => r.json());
+        expect(cfgRes.categories).toContain("Electronics");
+        expect(cfgRes.maxFilesPerItem).toBe(10);
+        expect(cfgRes.claimDeleteDelayHours).toBe(24);
+
+        const singleRes = await fetch(`${baseUrl}/api/items/${created.id}`);
+        expect(singleRes.status).toBe(200);
+        expect(((await singleRes.json()) as { id: string }).id).toBe(created.id);
+
+        const sessionAnon = await fetch(`${baseUrl}/api/session`).then((r) => r.json());
+        expect(sessionAnon.authenticated).toBe(false);
+        const sessionAdmin = await fetch(`${baseUrl}/api/session`, {
+            headers: {Authorization: `Bearer ${token}`},
+        }).then((r) => r.json());
+        expect(sessionAdmin.authenticated).toBe(true);
+
         const statsRes = await fetch(`${baseUrl}/api/stats`).then((r) => r.json());
         expect(statsRes.totalItems).toBe(1);
         expect(statsRes.totalPhotos).toBe(5);
 
-        // Delete listing and confirm image + thumb files are removed from disk
-        const delRes = await fetch(`${baseUrl}/api/items/${created.id}`, {
+        // Edit fields via PATCH and verify FTS5 search reflects updated title
+        const editRes = await fetch(`${baseUrl}/api/items/${created.id}`, {
+            method: "PATCH",
+            headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                title: "Cobalt Hiking Backpack",
+                category: "Bags & Bottles",
+                location: "Falcone Library",
+                description: "Updated cobalt backpack with tags",
+            }),
+        });
+        expect(editRes.status).toBe(200);
+        const edited = (await editRes.json()) as {
+            title: string;
+            category: string;
+            status: string;
+            claimed_at: string | null;
+        };
+        expect(edited.title).toBe("Cobalt Hiking Backpack");
+        expect(edited.category).toBe("Bags & Bottles");
+        expect(edited.status).toBe("Unclaimed");
+        expect(edited.claimed_at).toBeNull();
+
+        const ftsUpdated = await fetch(
+            `${baseUrl}/api/items?q=Cobalt&page=1&limit=10`,
+        ).then((r) => r.json());
+        expect(ftsUpdated.total).toBe(1);
+
+        // Remove a single photo and verify its files are deleted from disk
+        const removedPhoto = updated.images[1]!;
+        const delPhotoRes = await fetch(
+            `${baseUrl}/api/items/${created.id}/photos/${encodeURIComponent(removedPhoto)}`,
+            {
+                method: "DELETE",
+                headers: {Authorization: `Bearer ${token}`},
+            },
+        );
+        expect(delPhotoRes.status).toBe(200);
+        const afterPhotoDelete = (await delPhotoRes.json()) as { images: string[] };
+        expect(afterPhotoDelete.images.length).toBe(4);
+        expect(afterPhotoDelete.images).not.toContain(removedPhoto);
+        expect(await Bun.file(join(UPLOAD_DIR, removedPhoto)).exists()).toBe(false);
+        expect(await Bun.file(join(THUMB_DIR, removedPhoto)).exists()).toBe(false);
+
+        // Deleting an Unclaimed listing is blocked (409)
+        const unclaimedDelRes = await fetch(`${baseUrl}/api/items/${created.id}`, {
             method: "DELETE",
             headers: {Authorization: `Bearer ${token}`},
         });
-        expect(delRes.status).toBe(204);
+        expect(unclaimedDelRes.status).toBe(409);
 
-        for (const img of updated.images) {
+        // Marking Claimed sets claimed_at, and default 24h delay blocks immediate delete (409)
+        const claimRes = await fetch(`${baseUrl}/api/items/${created.id}`, {
+            method: "PATCH",
+            headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({status: "Claimed"}),
+        });
+        expect(claimRes.status).toBe(200);
+        const claimedItem = (await claimRes.json()) as {
+            status: string;
+            claimed_at: string | null;
+        };
+        expect(claimedItem.status).toBe("Claimed");
+        expect(claimedItem.claimed_at).toBeString();
+
+        const tooSoonDelRes = await fetch(`${baseUrl}/api/items/${created.id}`, {
+            method: "DELETE",
+            headers: {Authorization: `Bearer ${token}`},
+        });
+        expect(tooSoonDelRes.status).toBe(409);
+        const tooSoonBody = (await tooSoonDelRes.json()) as {
+            deleteAvailableAt?: string;
+        };
+        expect(tooSoonBody.deleteAvailableAt).toBeString();
+
+        // Marking Unclaimed clears claimed_at
+        const unclaimRes = await fetch(`${baseUrl}/api/items/${created.id}`, {
+            method: "PATCH",
+            headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({status: "Unclaimed"}),
+        });
+        expect(unclaimRes.status).toBe(200);
+        expect(((await unclaimRes.json()) as { claimed_at: string | null }).claimed_at).toBeNull();
+
+        // Shared photo safety check: removing a shared photo from one listing preserves it on disk while another uses it
+        const sharedImg = afterPhotoDelete.images[0]!;
+        const peerId = "shared-peer-item";
+        insertItem({
+            id: peerId,
+            title: "Peer Listing Sharing Photo",
+            category: "Other",
+            location: "Library",
+            description: "Uses the same photo",
+            status: "Unclaimed",
+            claimed_at: null,
+            images: [sharedImg],
+            created_at: new Date().toISOString(),
+        });
+
+        const delSharedPhotoRes = await fetch(
+            `${baseUrl}/api/items/${created.id}/photos/${encodeURIComponent(sharedImg)}`,
+            {
+                method: "DELETE",
+                headers: {Authorization: `Bearer ${token}`},
+            },
+        );
+        expect(delSharedPhotoRes.status).toBe(200);
+        // File still exists for peer item
+        expect(await Bun.file(join(UPLOAD_DIR, sharedImg)).exists()).toBe(true);
+        expect(await Bun.file(join(THUMB_DIR, sharedImg)).exists()).toBe(true);
+        expect((await fetch(`${baseUrl}/uploads/${sharedImg}`)).status).toBe(200);
+
+        // Re-claim and allow deletion once configured delay has elapsed (CLAIM_DELETE_DELAY_HOURS=0)
+        const prevDelay = process.env.CLAIM_DELETE_DELAY_HOURS;
+        process.env.CLAIM_DELETE_DELAY_HOURS = "0";
+        try {
+            await fetch(`${baseUrl}/api/items/${created.id}`, {
+                method: "PATCH",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({status: "Claimed"}),
+            });
+
+            // Delete listing and confirm remaining unshared image + thumb files are removed from disk
+            const delRes = await fetch(`${baseUrl}/api/items/${created.id}`, {
+                method: "DELETE",
+                headers: {Authorization: `Bearer ${token}`},
+            });
+            expect(delRes.status).toBe(204);
+
+            // Clean up peer listing and confirm shared photo IS deleted once zero items reference it
+            await fetch(`${baseUrl}/api/items/${peerId}`, {
+                method: "PATCH",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({status: "Claimed"}),
+            });
+            const delPeerRes = await fetch(`${baseUrl}/api/items/${peerId}`, {
+                method: "DELETE",
+                headers: {Authorization: `Bearer ${token}`},
+            });
+            expect(delPeerRes.status).toBe(204);
+            expect(await Bun.file(join(UPLOAD_DIR, sharedImg)).exists()).toBe(false);
+            expect(await Bun.file(join(THUMB_DIR, sharedImg)).exists()).toBe(false);
+        } finally {
+            if (prevDelay === undefined) delete process.env.CLAIM_DELETE_DELAY_HOURS;
+            else process.env.CLAIM_DELETE_DELAY_HOURS = prevDelay;
+        }
+
+        for (const img of afterPhotoDelete.images.slice(1)) {
             expect(await Bun.file(join(UPLOAD_DIR, img)).exists()).toBe(false);
             expect(await Bun.file(join(THUMB_DIR, img)).exists()).toBe(false);
             const deletedFullRes = await fetch(`${baseUrl}/uploads/${img}`);
@@ -293,11 +469,26 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
         expect(storedMeta.width).toBeLessThanOrEqual(2400);
         expect(storedMeta.height).toBeLessThanOrEqual(2400);
 
-        const delLargeRes = await fetch(`${baseUrl}/api/items/${largeCreated.id}`, {
-            method: "DELETE",
-            headers: {Authorization: `Bearer ${token}`},
-        });
-        expect(delLargeRes.status).toBe(204);
+        const prevDelayLarge = process.env.CLAIM_DELETE_DELAY_HOURS;
+        process.env.CLAIM_DELETE_DELAY_HOURS = "0";
+        try {
+            await fetch(`${baseUrl}/api/items/${largeCreated.id}`, {
+                method: "PATCH",
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({status: "Claimed"}),
+            });
+            const delLargeRes = await fetch(`${baseUrl}/api/items/${largeCreated.id}`, {
+                method: "DELETE",
+                headers: {Authorization: `Bearer ${token}`},
+            });
+            expect(delLargeRes.status).toBe(204);
+        } finally {
+            if (prevDelayLarge === undefined) delete process.env.CLAIM_DELETE_DELAY_HOURS;
+            else process.env.CLAIM_DELETE_DELAY_HOURS = prevDelayLarge;
+        }
         expect(await Bun.file(join(UPLOAD_DIR, largeImgName)).exists()).toBe(false);
         expect(await Bun.file(join(THUMB_DIR, largeImgName)).exists()).toBe(false);
 

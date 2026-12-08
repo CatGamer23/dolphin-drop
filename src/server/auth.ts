@@ -1,9 +1,44 @@
 import {createHash, randomBytes, timingSafeEqual} from "node:crypto";
+import {isIP} from "node:net";
+import {
+    getTrustProxy,
+    LOGIN_RATE_WINDOW_MINUTES,
+    MAX_LOGIN_FAILURES,
+    MAX_SESSIONS,
+    SESSION_TTL_HOURS,
+} from "./config";
 
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-const MAX_SESSIONS = 64;
-const RATE_WINDOW_MS = 15 * 60 * 1000;
-const MAX_LOGIN_FAILURES = 10;
+const SESSION_TTL_MS = SESSION_TTL_HOURS * 60 * 60 * 1000;
+const RATE_WINDOW_MS = LOGIN_RATE_WINDOW_MINUTES * 60 * 1000;
+
+export function resolveClientIp(req: Request, rawPeerIp?: string | null): string {
+    const peerIp = (rawPeerIp ?? "").trim() || "local";
+    if (!getTrustProxy()) {
+        return peerIp;
+    }
+
+    const candidates: string[] = [];
+    const cfIp = req.headers.get("cf-connecting-ip");
+    if (cfIp) candidates.push(cfIp.trim());
+
+    const xff = req.headers.get("x-forwarded-for");
+    if (xff) {
+        for (const part of xff.split(",")) {
+            const trimmed = part.trim();
+            if (trimmed) candidates.push(trimmed);
+        }
+    }
+
+    const realIp = req.headers.get("x-real-ip");
+    if (realIp) candidates.push(realIp.trim());
+
+    for (const candidate of candidates) {
+        if (isIP(candidate) !== 0) {
+            return candidate;
+        }
+    }
+    return peerIp;
+}
 
 // Map of SHA-256 token digest -> expiration timestamp
 const activeSessions = new Map<string, number>();

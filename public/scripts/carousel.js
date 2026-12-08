@@ -31,11 +31,11 @@ function getCardTransform(sheet, cardRect, fallbackTransform) {
   const cardCy = cardRect.top + cardRect.height / 2;
   const sheetCx = sheetRect.left + sheetRect.width / 2;
   const sheetCy = sheetRect.top + sheetRect.height / 2;
-  const dx = Math.max(-480, Math.min(480, cardCx - sheetCx));
-  const dy = Math.max(-360, Math.min(360, cardCy - sheetCy));
+  const dx = cardCx - sheetCx;
+  const dy = cardCy - sheetCy;
   const scale = Math.max(
-      0.35,
-      Math.min(0.85, cardRect.width / Math.max(1, sheetRect.width)),
+      0.2,
+      Math.min(0.92, cardRect.width / Math.max(1, sheetRect.width)),
   );
   return `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
 }
@@ -54,12 +54,12 @@ function animateDetailSheet(sheet, cardRect, opening) {
     );
     sheet.animate(
         [
-          {opacity: 0, transform: fromTransform},
+          {opacity: 0.35, transform: fromTransform},
           {opacity: 1, transform: resting},
         ],
         {
-          duration: 280,
-          easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+          duration: 300,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
           fill: "none",
         },
     );
@@ -73,21 +73,36 @@ function animateDetailSheet(sheet, cardRect, opening) {
   );
   sheet.animate(
       [
-        {opacity: 1, transform: resting},
-        {opacity: 0, transform: toTransform},
+        {opacity: 1, transform: resting, offset: 0},
+        {opacity: 0.92, offset: 0.68},
+        {opacity: 0, transform: toTransform, offset: 1},
       ],
       {
-        duration: 200,
-        easing: "cubic-bezier(0.4, 0, 1, 1)",
+        duration: 265,
+        easing: "cubic-bezier(0.4, 0, 0.2, 1)",
         fill: "forwards",
       },
   );
 }
 
-function animateOverlayFade(overlay, opening, duration = 200) {
+function animateOverlayFade(overlay, opening, duration = 200, backdropOnly = false) {
   if (!overlay?.animate || prefersReducedMotion()) return;
   overlay.getAnimations?.().forEach((anim) => anim.cancel());
   if (opening) return;
+  if (backdropOnly) {
+    overlay.animate(
+        [
+          {backgroundColor: "var(--overlay-bg)", backdropFilter: "blur(6px)"},
+          {backgroundColor: "transparent", backdropFilter: "blur(0px)"},
+        ],
+        {
+          duration,
+          easing: "ease-out",
+          fill: "forwards",
+        },
+    );
+    return;
+  }
   overlay.animate(
       [{opacity: 1}, {opacity: 0}],
       {
@@ -208,7 +223,6 @@ function carouselMixin() {
       const imgs = this.selectedItem?.images;
       if (!imgs?.length) return;
       this.modalIndex = idx;
-      this.setCardImage(this.selectedItem.id, idx);
       this.syncModalPhoto?.(true);
       this.scrollThumbIntoView();
     },

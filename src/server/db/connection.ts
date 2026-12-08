@@ -3,13 +3,16 @@ import {mkdirSync} from "node:fs";
 import {join} from "node:path";
 import {DATA_DIR} from "../config";
 
+export type ItemStatus = "Unclaimed" | "Claimed";
+
 export interface ItemRecord {
     id: string;
     title: string;
     category: string;
     location: string;
     description: string;
-    status: "Unclaimed" | "Claimed";
+    status: ItemStatus;
+    claimed_at: string | null;
     images: string[];
     created_at: string;
 }
@@ -20,7 +23,8 @@ export interface ItemRow {
     category: string;
     location: string;
     description: string;
-    status: "Unclaimed" | "Claimed";
+    status: ItemStatus;
+    claimed_at: string | null;
     images_json: string;
     created_at: string;
 }
@@ -30,6 +34,7 @@ export type SortOrder = "newest" | "oldest" | "most_photos";
 export interface QueryItemsParams {
     q?: string;
     category?: string;
+    status?: ItemStatus | "";
     sort?: SortOrder;
     page?: number;
     limit?: number;
@@ -63,16 +68,27 @@ db.run(`
         location    TEXT NOT NULL,
         description TEXT NOT NULL,
         status      TEXT NOT NULL DEFAULT 'Unclaimed',
+        claimed_at  TEXT,
         images_json TEXT NOT NULL DEFAULT '[]',
         created_at  TEXT NOT NULL
     )
 `);
+
+const itemCols = db.query("PRAGMA table_info(items)").all() as Array<{
+    name: string;
+}>;
+if (!itemCols.some((c) => c.name === "claimed_at")) {
+    db.run("ALTER TABLE items ADD COLUMN claimed_at TEXT");
+}
 
 db.run(
     "CREATE INDEX IF NOT EXISTS idx_items_created_at ON items(created_at DESC)",
 );
 db.run(
     "CREATE INDEX IF NOT EXISTS idx_items_category_created ON items(category, created_at DESC)",
+);
+db.run(
+    "CREATE INDEX IF NOT EXISTS idx_items_status_created ON items(status, created_at DESC)",
 );
 
 const ftsExists = db

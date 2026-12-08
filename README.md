@@ -79,12 +79,24 @@ All settings can be configured via `.env` or environment variables (see [`.env.e
 | `PORT` | `3000` | HTTP server port |
 | `DOLPHIN_ENV` | `production` | Storage environment (`production` or `test`) |
 | `DOLPHIN_DATA_DIR` | *(auto)* | Optional custom directory overriding `data/<env>/` |
+| `TRUST_PROXY` | `false` | Trust `CF-Connecting-IP` / `X-Forwarded-For` / `X-Real-IP` for login rate limiting |
+| `APP_NAME` | `Dolphin Drop` | Application title served via `/api/config` |
+| `APP_SUBTITLE` | `Campus Safety — Lost & Found` | Subtitle served via `/api/config` |
+| `CAMPUS_NAME` | `Le Moyne College` | Institution name (`alt` text) served via `/api/config` |
+| `CATEGORIES` | `Electronics,Keys & Cards,...` | Comma-separated listing categories served via `/api/config` |
+| `PAGE_SIZE` | `36` | Listings fetched per page |
 | `ADMIN_PASSWORD` | *(required for login)* | Password required to sign in as admin |
+| `SESSION_TTL_HOURS` | `12` | Admin Bearer session lifetime (hours) |
+| `MAX_SESSIONS` | `64` | Maximum concurrent active admin sessions |
+| `LOGIN_RATE_WINDOW_MINUTES` | `15` | Rate-limit lockout window for failed logins (minutes) |
+| `MAX_LOGIN_FAILURES` | `10` | Failed login attempts per IP before returning `429` |
+| `CLAIM_DELETE_DELAY_HOURS` | `24` | Wait time after marking `Claimed` before deletion is allowed (`0` for immediate) |
+| `MAX_FILES_PER_ITEM` | `10` | Maximum photos allowed per listing |
 | `MAX_UPLOAD_MB` | `50` | Maximum upload size per photo (MB) |
 | `TARGET_MAX_MB` | `12` | Target compressed JPEG size ceiling (MB) |
 | `MAX_IMAGE_DIM` | `2400` | Maximum width/height (px) for stored full images |
 | `THUMB_MAX_DIM` | `640` | Maximum width/height (px) for card thumbnails |
-| `MAX_FILES_PER_ITEM` | `10` | Maximum photos allowed per listing |
+| `UPLOAD_CONCURRENCY` | `3` | Bounded parallel image compression workers per upload |
 
 ---
 
@@ -107,15 +119,20 @@ All settings can be configured via `.env` or environment variables (see [`.env.e
 
 | Method | Endpoint | Auth | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/items` | Public | Query listings (`q`, `category`, `sort`, `page`, `limit`) |
-| `GET` | `/api/stats` | Public | Total items, total photos, and per-category counts |
+| `GET` | `/api/config` | Public | Public runtime configuration (branding, categories, limits, claim delay) |
+| `GET` | `/api/session` | Public | Check whether the current Bearer token is still valid |
+| `GET` | `/api/items` | Public | Query listings (`q`, `category`, `status`, `sort`, `page`, `limit`) |
+| `GET` | `/api/items/:id` | Public | Fetch a single listing (used for `?item=<id>` deep links) |
+| `GET` | `/api/stats` | Public | Total items, total photos, claimed/unclaimed & per-category counts |
 | `GET` | `/uploads/:file` | Public | Serve compressed full-size JPEG image |
 | `GET` | `/thumbs/:file` | Public | Serve (or lazily generate) 640px JPEG thumbnail |
 | `POST` | `/api/login` | Public | Exchange `ADMIN_PASSWORD` for a Bearer token |
 | `POST` | `/api/logout` | Admin | Revoke the active Bearer session token |
 | `POST` | `/api/items` | Admin | Create a listing (`multipart/form-data` with `photos`) |
+| `PATCH` | `/api/items/:id` | Admin | Edit listing details (`title`, `category`, `location`, `description`) or toggle `status` (`Unclaimed` / `Claimed`) |
 | `POST` | `/api/items/:id/photos` | Admin | Append photos to an existing listing |
-| `DELETE` | `/api/items/:id` | Admin | Delete a listing and its stored images/thumbnails |
+| `DELETE` | `/api/items/:id/photos/:file` | Admin | Remove a specific photo and its thumbnail from a listing |
+| `DELETE` | `/api/items/:id` | Admin | Delete a `Claimed` listing after `CLAIM_DELETE_DELAY_HOURS` has elapsed |
 
 ---
 
@@ -152,9 +169,9 @@ bun run check      # Run both typecheck and test suite
 To deploy Dolphin Drop for another college or university:
 
 1. **Replace Campus Branding**: Swap out [`public/images/lemoyne-logo.svg`](public/images/lemoyne-logo.svg), [`public/images/favicon.png`](public/images/favicon.png), and [`public/favicon.ico`](public/favicon.ico), and update the header branding/title in [`public/index.html`](public/index.html). *(Note: Campus logos and trademarks are not part of the open-source codebase.)*
-2. **Customize Colors & Categories**:
+2. **Customize Branding, Colors & Categories**:
+   - Set `APP_NAME`, `APP_SUBTITLE`, `CAMPUS_NAME`, and `CATEGORIES` in `.env` (automatically served to the frontend via `/api/config`).
    - Update `--brand-green*` and `--brand-gold*` tokens in [`public/styles/tokens.css`](public/styles/tokens.css).
-   - Keep `CATEGORIES` synchronized between [`src/server/config.ts`](src/server/config.ts) and [`public/scripts/api.js`](public/scripts/api.js).
 3. **Attribution**: Keep the copyright/attribution notice and link back to the upstream repository:
    `https://github.com/CatGamer23/dolphin-drop`
 
@@ -164,6 +181,7 @@ To deploy Dolphin Drop for another college or university:
 
 ```text
 dolphin-drop/
+├── .github/workflows/ci.yml           # GitHub Actions CI workflow (typecheck + tests)
 ├── LICENSE                            # License (add your chosen LICENSE file)
 ├── NOTICE                             # Upstream attribution & trademark notice
 ├── package.json
@@ -179,18 +197,21 @@ dolphin-drop/
 │       └── uploads/                   # Seeded test images + 640px thumbs/
 ├── public/                            # Static frontend assets
 │   ├── index.html                     # Single-page UI, carousels, modals
+│   ├── gallery.html                   # Fullscreen multi-photo carousel viewer
 │   ├── favicon.ico                    # Campus favicon
 │   ├── images/                        # Campus branding logo & PNG favicon
 │   ├── styles/
 │   │   ├── tokens.css                 # Light/dark theme tokens, base styles, animations
 │   │   ├── layout.css                 # Header, toolbar, buttons, filters, stats bar
 │   │   ├── cards.css                  # Grid, listing cards, card carousels, skeletons
-│   │   └── modals.css                 # Detail inspection modal, uploader dropzone, forms
+│   │   ├── modals.css                 # Detail inspection modal, uploader dropzone, forms
+│   │   └── gallery.css                # Fullscreen photo gallery viewer styles
 │   └── scripts/
 │       ├── api.js                     # Fetch/upload helpers, constants, formatters, DOM utils
 │       ├── carousel.js                # Card & modal carousels, touch swipe, transitions
 │       ├── uploader.js                # Multi-photo queue, upload & listing mutations
-│       └── app.js                     # Pre-paint theme bootstrap, DOM state, auth, filters
+│       ├── app.js                     # Pre-paint theme bootstrap, DOM state, auth, filters
+│       └── gallery.js                 # Fullscreen photo gallery viewer controller
 ├── src/
 │   ├── index.ts                       # Server entrypoint
 │   ├── shared/

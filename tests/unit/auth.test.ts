@@ -5,6 +5,7 @@ import {
     getLoginRetryAfterSec,
     isAdminRequest,
     recordLoginFailure,
+    resolveClientIp,
     revokeAdminSession,
     verifyAdminLogin,
 } from "../../src/server/auth";
@@ -92,5 +93,31 @@ describe("auth security model", () => {
 
         clearLoginFailures(ip);
         expect(getLoginRetryAfterSec(ip)).toBe(0);
+    });
+
+    test("resolveClientIp ignores forwarded headers unless TRUST_PROXY=true", () => {
+        const prevTrustProxy = process.env.TRUST_PROXY;
+        try {
+            const req = new Request("http://localhost/api/login", {
+                headers: {
+                    "x-forwarded-for": "203.0.113.9, 10.0.0.1",
+                    "x-real-ip": "198.51.100.5",
+                },
+            });
+
+            process.env.TRUST_PROXY = "false";
+            expect(resolveClientIp(req, "127.0.0.1")).toBe("127.0.0.1");
+
+            process.env.TRUST_PROXY = "true";
+            expect(resolveClientIp(req, "127.0.0.1")).toBe("203.0.113.9");
+
+            const badHeaderReq = new Request("http://localhost/api/login", {
+                headers: {"x-forwarded-for": "not-an-ip"},
+            });
+            expect(resolveClientIp(badHeaderReq, "127.0.0.1")).toBe("127.0.0.1");
+        } finally {
+            if (prevTrustProxy === undefined) delete process.env.TRUST_PROXY;
+            else process.env.TRUST_PROXY = prevTrustProxy;
+        }
     });
 });

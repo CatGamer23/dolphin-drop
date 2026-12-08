@@ -26,6 +26,7 @@ describe("database CRUD, FTS5 trigram search, pagination, and performance", () =
             location: "Grewen Hall",
             description: "Forest green bottle with stickers",
             status: "Unclaimed",
+            claimed_at: null,
             images: ["a.jpg", "b.jpg"],
             created_at: "2026-12-01T10:00:00.000Z",
         };
@@ -59,6 +60,7 @@ describe("database CRUD, FTS5 trigram search, pagination, and performance", () =
                     ? `100% genuine leather wallet with _underscore_ note #${i + 1}`
                     : `Turned in at desk #${i + 1}`,
             status: "Unclaimed",
+            claimed_at: null,
             images:
                 i % 5 === 0 ? ["1.jpg", "2.jpg", "3.jpg", "4.jpg"] : ["1.jpg", "2.jpg"],
             created_at: new Date(baseMs + i * 60_000).toISOString(),

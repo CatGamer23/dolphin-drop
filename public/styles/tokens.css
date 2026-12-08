@@ -28,6 +28,8 @@
     --border-strong: #b9c7d5;
     --error: #b42318;
     --error-bg: rgba(180, 35, 24, 0.09);
+    --success: #0d7a47;
+    --success-bg: rgba(13, 122, 71, 0.12);
     --overlay-bg: rgba(10, 17, 26, 0.68);
     --glass-pill: rgba(15, 23, 34, 0.72);
     --focus-ring: rgba(184, 148, 60, 0.45);
@@ -71,6 +73,8 @@
     --border-strong: #334760;
     --error: #fb7e74;
     --error-bg: rgba(251, 126, 116, 0.12);
+    --success: #4cd490;
+    --success-bg: rgba(76, 212, 144, 0.15);
     --overlay-bg: rgba(4, 7, 12, 0.82);
     --glass-pill: rgba(9, 14, 22, 0.78);
     --focus-ring: rgba(210, 175, 90, 0.45);
@@ -138,6 +142,10 @@ body {
 :root.is-theme-transitioning .card,
 :root.is-theme-transitioning .carousel,
 :root.is-theme-transitioning .badge,
+:root.is-theme-transitioning .badge-status,
+:root.is-theme-transitioning .copy-link-btn,
+:root.is-theme-transitioning .delete-confirm,
+:root.is-theme-transitioning .detail-edit-form,
 :root.is-theme-transitioning .card-title,
 :root.is-theme-transitioning .card-desc,
 :root.is-theme-transitioning .card-date,
@@ -212,14 +220,22 @@ body {
     .empty-state:not([hidden]),
     .skeleton-media,
     .skeleton-line,
+    .copy-link-btn,
+    .copy-icon-check,
+    .delete-confirm,
     .theme-switcher,
     .theme-slider,
     .theme-btn,
     .admin-actions,
     .toolbar-ghost,
+    .inline-ghost,
     :root.is-theme-transitioning,
     :root.is-theme-transitioning * {
         animation: none !important;
         transition: none !important;
+    }
+
+    .dot:hover {
+        transform: none !important;
     }
 }

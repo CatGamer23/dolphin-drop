@@ -1,6 +1,7 @@
 import {
     clearLoginFailures,
     getLoginRetryAfterSec,
+    isAdminRequest,
     recordLoginFailure,
     revokeAdminSession,
     verifyAdminLogin,
@@ -32,6 +33,10 @@ export async function handleLogin(
 
     clearLoginFailures(clientIp);
     return Response.json({token});
+}
+
+export function handleSession(req: Request): Response {
+    return Response.json({authenticated: isAdminRequest(req)});
 }
 
 export function handleLogout(req: Request): Response {

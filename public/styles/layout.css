@@ -45,12 +45,6 @@ header {
     flex-shrink: 0;
 }
 
-@media (max-width: 560px) {
-    .brand-logo {
-        height: 30px;
-    }
-}
-
 .brand h1 {
     margin: 0;
     font-size: 1.25rem;
@@ -63,6 +57,10 @@ header {
     margin: 0.12rem 0 0;
     font-size: 0.82rem;
     color: rgba(255, 255, 255, 0.86);
+}
+
+.brand-subtitle-compact {
+    display: none;
 }
 
 .toolbar {
@@ -147,9 +145,107 @@ header {
     background: transparent;
 }
 
+.theme-select {
+    display: none;
+}
+
 .admin-actions {
     display: flex;
     gap: 0.5rem;
+}
+
+@media (max-width: 640px) {
+    .header-inner {
+        padding: 0.5rem 0.65rem;
+        flex-wrap: nowrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.35rem;
+    }
+
+    .brand {
+        flex: 1 1 auto;
+        flex-wrap: nowrap;
+        min-width: 0;
+        gap: 0.34rem;
+    }
+
+    .brand-logo {
+        height: clamp(16px, 4.5vw, 22px);
+    }
+
+    .brand-divider {
+        height: clamp(18px, 4.8vw, 24px);
+    }
+
+    .brand-text {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 0.04rem;
+        min-width: 0;
+    }
+
+    .brand h1 {
+        font-size: clamp(0.76rem, 3.1vw, 0.96rem);
+        line-height: 1.08;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .brand p {
+        display: none;
+    }
+
+    .brand-subtitle-compact {
+        display: block;
+        font-size: clamp(0.56rem, 2.2vw, 0.68rem);
+        line-height: 1.08;
+        color: rgba(255, 255, 255, 0.84);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+    }
+
+    .toolbar {
+        flex-wrap: nowrap;
+        justify-content: flex-end;
+        gap: 0.26rem;
+        flex-shrink: 0;
+    }
+
+    .theme-switcher {
+        display: none;
+    }
+
+    .theme-select {
+        display: inline-block;
+        padding: 0.28rem 0.34rem;
+        font-size: clamp(0.66rem, 2.5vw, 0.78rem);
+        font-weight: 600;
+        line-height: 1.2;
+        border-radius: 7px;
+        background: rgba(0, 0, 0, 0.24);
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        flex-shrink: 0;
+    }
+
+    .toolbar button {
+        padding: 0.28rem 0.46rem;
+        font-size: clamp(0.66rem, 2.5vw, 0.78rem);
+        line-height: 1.2;
+        border-radius: 7px;
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
+
+    .admin-actions {
+        gap: 0.26rem;
+        flex-shrink: 0;
+    }
 }
 
 /* Buttons */
@@ -172,8 +268,7 @@ button,
     opacity 0.15s ease;
 }
 
-button:active:not(:disabled),
-.link-btn:active {
+:is(button, .link-btn):not(.stage-nav, .carousel-btn, .dot, .modal-thumb-remove):active:not(:disabled) {
     transform: scale(0.97);
 }
 
@@ -301,6 +396,11 @@ textarea:focus {
     width: 100%;
     padding-left: 2.25rem;
     padding-right: 2.2rem;
+    text-overflow: ellipsis;
+}
+
+.search-input::placeholder {
+    text-overflow: ellipsis;
 }
 
 .search-input::-webkit-search-cancel-button {

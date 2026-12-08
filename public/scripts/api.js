@@ -1,5 +1,7 @@
 const MAX_PHOTOS_PER_ITEM = 10;
+const MAX_UPLOAD_MB = 50;
 const PAGE_SIZE = 36;
+const CLAIM_DELETE_DELAY_HOURS = 24;
 const CATEGORIES = [
   "Electronics",
   "Keys & Cards",
@@ -10,18 +12,31 @@ const CATEGORIES = [
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+function createApiError(message, status, data) {
+  const err = new Error(message);
+  err.status = status;
+  err.data = data;
+  return err;
+}
+
 async function apiJson(url, options = {}) {
   const res = await fetch(url, options);
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data?.error ?? `Request failed (${res.status})`);
+    throw createApiError(
+        data?.error ?? `Request failed (${res.status})`,
+        res.status,
+        data,
+    );
   }
   return data;
 }
 
-function authHeaders(token) {
-  return {Authorization: `Bearer ${token}`};
+function authHeaders(token, json = false) {
+  const headers = {Authorization: `Bearer ${token}`};
+  if (json) headers["Content-Type"] = "application/json";
+  return headers;
 }
 
 function uploadFormData(url, formData, token, onProgress) {
@@ -46,7 +61,13 @@ function uploadFormData(url, formData, token, onProgress) {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve(parsed);
       } else {
-        reject(new Error(parsed?.error ?? `Upload failed (${xhr.status})`));
+        reject(
+            createApiError(
+                parsed?.error ?? `Upload failed (${xhr.status})`,
+                xhr.status,
+                parsed,
+            ),
+        );
       }
     });
 
@@ -64,6 +85,23 @@ function formatDate(iso) {
     month: "short",
     day: "numeric",
   }).format(date);
+}
+
+function formatDurationShort(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return "now";
+  if (ms < 60_000) return "< 1m";
+  const totalMinutes = Math.ceil(ms / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    const remHours = hours % 24;
+    return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+  }
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  }
+  return `${minutes}m`;
 }
 
 function formatBytes(bytes) {
@@ -112,9 +150,24 @@ function createSvg(viewBox, strokeWidth, shapes, ariaHidden = true) {
   return svg;
 }
 
-function populateCategorySelect(selectEl) {
+function populateCategorySelect(
+    selectEl,
+    categories = CATEGORIES,
+    preserveFirstOption = false,
+) {
   if (!selectEl) return;
-  for (const cat of CATEGORIES) {
+  const previous = selectEl.value;
+  if (preserveFirstOption && selectEl.options?.length > 0) {
+    while (selectEl.options.length > 1) {
+      selectEl.remove(1);
+    }
+  } else if (selectEl.replaceChildren) {
+    selectEl.replaceChildren();
+  }
+  for (const cat of categories) {
     selectEl.appendChild(createEl("option", {value: cat, text: cat}));
+  }
+  if (previous && categories.includes(previous)) {
+    selectEl.value = previous;
   }
 }

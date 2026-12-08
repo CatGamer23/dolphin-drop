@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8"/>
     <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-    <title>Dolphin Drop — Campus Safety Lost &amp; Found</title>
+    <title>Dolphin Drop</title>
     <link href="/favicon.ico" rel="icon" sizes="any"/>
     <link href="/images/favicon.png" rel="icon" sizes="100x100" type="image/png"/>
     <script src="/scripts/app.js"></script>
@@ -23,13 +23,15 @@
                     alt="Le Moyne College"
                     class="brand-logo"
                     height="38"
+                    id="brand-logo"
                     src="/images/lemoyne-logo.svg"
                     width="132"
             />
             <div aria-hidden="true" class="brand-divider"></div>
-            <div>
-                <h1>Dolphin Drop</h1>
-                <p>Campus Safety — Lost &amp; Found</p>
+            <div class="brand-text">
+                <h1 id="brand-title">Dolphin Drop</h1>
+                <p id="brand-subtitle">Campus Safety — Lost &amp; Found</p>
+                <span aria-hidden="true" class="brand-subtitle-compact" id="brand-subtitle-compact">Lost &amp; Found</span>
             </div>
         </div>
 
@@ -75,6 +77,12 @@
                     <span>Auto</span>
                 </button>
             </div>
+
+            <select aria-label="Theme mode" class="theme-select" id="theme-select">
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+                <option value="system">Auto</option>
+            </select>
 
             <button class="btn-ghost" id="login-open-btn" type="button">
                 Admin Login
@@ -129,6 +137,12 @@
 
             <select aria-label="Filter by category" id="category-filter">
                 <option value="">All Categories</option>
+            </select>
+
+            <select aria-label="Filter by status" id="status-filter">
+                <option value="">All Statuses</option>
+                <option value="Unclaimed">Unclaimed</option>
+                <option value="Claimed">Claimed</option>
             </select>
 
             <select aria-label="Sort listings" id="sort-select">
@@ -259,11 +273,24 @@
         <div class="sheet-header">
             <div class="sheet-header-meta">
                 <span class="badge" id="detail-category"></span>
+                <span class="badge badge-status" id="detail-status-badge"></span>
                 <span class="card-date" id="detail-date"></span>
             </div>
-            <button class="btn-neutral" id="detail-close-btn" type="button">
-                Close
-            </button>
+            <div class="sheet-header-actions">
+                <button class="btn-neutral copy-link-btn" id="detail-copy-link-btn" type="button">
+                    <svg aria-hidden="true" class="copy-icon-link" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                    </svg>
+                    <svg aria-hidden="true" class="copy-icon-check" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                        <polyline points="20 6 9 17 4 12"/>
+                    </svg>
+                    <span id="detail-copy-link-label">Copy Link</span>
+                </button>
+                <button class="btn-neutral" id="detail-close-btn" type="button">
+                    Close
+                </button>
+            </div>
         </div>
 
         <div class="modal-carousel" hidden id="detail-carousel">
@@ -276,7 +303,9 @@
                         id="detail-prev-btn"
                         type="button"
                 >
-                    &#8249;
+                    <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
+                        <polyline points="15 18 9 12 15 6"/>
+                    </svg>
                 </button>
                 <button
                         aria-label="Next photo"
@@ -285,7 +314,9 @@
                         id="detail-next-btn"
                         type="button"
                 >
-                    &#8250;
+                    <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
+                        <polyline points="9 18 15 12 9 6"/>
+                    </svg>
                 </button>
                 <span class="stage-counter" id="detail-counter"></span>
             </div>
@@ -293,7 +324,7 @@
             <div class="modal-thumbs" hidden id="detail-thumbs"></div>
         </div>
 
-        <div class="detail-content">
+        <div class="detail-content" id="detail-content">
             <h2 class="detail-title" id="detail-title"></h2>
             <p class="detail-loc">
                 Found near <strong id="detail-location"></strong>
@@ -301,8 +332,41 @@
             <p class="detail-desc" id="detail-description"></p>
         </div>
 
+        <form class="detail-edit-form" hidden id="detail-edit-form">
+            <div class="field">
+                <label for="detail-edit-title">Item</label>
+                <input id="detail-edit-title" maxlength="120" required type="text"/>
+            </div>
+            <div class="field-row">
+                <div class="field">
+                    <label for="detail-edit-category">Category</label>
+                    <select id="detail-edit-category"></select>
+                </div>
+                <div class="field">
+                    <label for="detail-edit-location">Location Found</label>
+                    <input id="detail-edit-location" maxlength="120" required type="text"/>
+                </div>
+            </div>
+            <div class="field">
+                <label for="detail-edit-description">Description</label>
+                <textarea id="detail-edit-description" maxlength="1000" required rows="3"></textarea>
+            </div>
+        </form>
+
+        <div class="detail-admin-bar" hidden id="detail-admin-bar">
+            <button class="btn-neutral" id="detail-edit-btn" type="button">
+                Edit Details
+            </button>
+            <button class="btn-gold detail-save-btn" form="detail-edit-form" hidden id="detail-edit-save-btn" type="submit">
+                Save Changes
+            </button>
+            <button class="btn-neutral" id="detail-claim-btn" type="button">
+                Mark as Claimed
+            </button>
+        </div>
+
         <div class="admin-append-photos" hidden id="detail-append-wrap">
-            <label class="append-label">
+            <label class="append-label" id="detail-append-label">
                 <input
                         accept="image/jpeg,image/png,image/webp"
                         class="sr-only"
@@ -329,9 +393,20 @@
             >
                 Open Full Photo in New Tab
             </a>
-            <button class="btn-danger" hidden id="detail-delete-btn" type="button">
-                Remove Listing
-            </button>
+            <div class="delete-area" hidden id="detail-delete-area">
+                <button class="btn-danger detail-delete-btn" id="detail-delete-btn" type="button">
+                    Remove Listing
+                </button>
+                <div class="delete-confirm" hidden id="detail-delete-confirm">
+                    <span class="delete-confirm-label">Remove permanently?</span>
+                    <button class="btn-neutral delete-confirm-cancel" id="detail-delete-cancel-btn" type="button">
+                        Cancel
+                    </button>
+                    <button class="btn-danger delete-confirm-yes" id="detail-delete-confirm-btn" type="button">
+                        Yes, Remove
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
 </div>
@@ -411,7 +486,7 @@
             <div class="field">
                 <div class="upload-header">
                     <label for="photos">
-                        Photos (up to <span id="max-photos-label">10</span> images, 50 MB each)
+                        Photos (up to <span id="max-photos-label">10</span> images, <span id="max-upload-mb-label">50</span> MB each)
                     </label>
                     <button class="btn-link" hidden id="clear-photos-btn" type="button">
                         Clear all

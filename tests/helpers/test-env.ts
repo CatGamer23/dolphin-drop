@@ -11,6 +11,8 @@ export const TEST_DATA_DIR =
 
 process.env.DOLPHIN_DATA_DIR = TEST_DATA_DIR;
 process.env.ADMIN_PASSWORD = "test-admin-password-123";
+process.env.CLAIM_DELETE_DELAY_HOURS = "24";
+process.env.TRUST_PROXY = "false";
 
 let cleanupRegistered = false;
 if (!cleanupRegistered) {

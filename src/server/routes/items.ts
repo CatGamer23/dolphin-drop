@@ -1,13 +1,28 @@
 import {runPool} from "../../shared/pool";
 import {isAdminRequest} from "../auth";
-import {ALLOWED_CATEGORIES, MAX_FILES_PER_ITEM} from "../config";
-import type {ItemRecord, SortOrder} from "../db/connection";
-import {deleteItemById, insertItem, updateItemImages,} from "../db/mutations";
-import {getItemById, getStats, queryItems} from "../db/queries";
+import {
+    ALLOWED_CATEGORIES,
+    getClaimDeleteDelayMs,
+    getPublicConfig,
+    MAX_FILES_PER_ITEM,
+    PAGE_SIZE,
+    UPLOAD_CONCURRENCY,
+} from "../config";
+import type {ItemRecord, ItemStatus, SortOrder} from "../db/connection";
+import {
+    deleteItemById,
+    insertItem,
+    updateItemById,
+    updateItemImages,
+} from "../db/mutations";
+import {getItemById, getStats, isImageReferenced, queryItems} from "../db/queries";
 import {jsonError} from "../http";
-import {deleteStoredImage, saveCompressedImage} from "../images";
+import {
+    deleteStoredImage,
+    sanitizeImageName,
+    saveCompressedImage,
+} from "../images";
 
-const UPLOAD_CONCURRENCY = 3;
 const SAFE_ITEM_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 
 function extractUploadedPhotos(form: FormData): File[] {
@@ -43,6 +58,46 @@ function findItemOrError(id: string): ItemRecord | Response {
     return existing;
 }
 
+function validateItemTextFields(fields: {
+    title: string;
+    location: string;
+    description: string;
+}): Response | null {
+    if (!fields.title || !fields.location || !fields.description) {
+        return jsonError("Title, location, and description are required", 400);
+    }
+    if (
+        fields.title.length > 120 ||
+        fields.location.length > 120 ||
+        fields.description.length > 1000
+    ) {
+        return jsonError(
+            "Title/location max 120 chars; description max 1000 chars",
+            400,
+        );
+    }
+    return null;
+}
+
+function formatRemainingWait(ms: number): string {
+    const totalMinutes = Math.max(1, Math.ceil(ms / 60_000));
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    if (hours >= 24) {
+        const days = Math.floor(hours / 24);
+        const remHours = hours % 24;
+        return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+    }
+    if (hours > 0) {
+        return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+    }
+    return `${minutes}m`;
+}
+
+export function handleGetConfig(): Response {
+    return Response.json(getPublicConfig());
+}
+
 export function handleGetStats(): Response {
     return Response.json(getStats());
 }
@@ -51,10 +106,19 @@ export function handleGetItems(url: URL): Response {
     const q = (url.searchParams.get("q") ?? "").slice(0, 120);
     const rawCat = url.searchParams.get("category") ?? "";
     const category = ALLOWED_CATEGORIES.has(rawCat) ? rawCat : "";
+    const rawStatus = url.searchParams.get("status") ?? "";
+    const status: ItemStatus | "" =
+        rawStatus === "Unclaimed" || rawStatus === "Claimed" ? rawStatus : "";
     const sort = (url.searchParams.get("sort") ?? "newest") as SortOrder;
     const page = Number(url.searchParams.get("page") ?? 1);
-    const limit = Number(url.searchParams.get("limit") ?? 36);
-    return Response.json(queryItems({q, category, sort, page, limit}));
+    const limit = Number(url.searchParams.get("limit") ?? PAGE_SIZE);
+    return Response.json(queryItems({q, category, status, sort, page, limit}));
+}
+
+export function handleGetItem(id: string): Response {
+    const existing = findItemOrError(id);
+    if (existing instanceof Response) return existing;
+    return Response.json(existing);
 }
 
 export async function handleCreateItem(req: Request): Promise<Response> {
@@ -72,20 +136,12 @@ export async function handleCreateItem(req: Request): Promise<Response> {
         const location = String(form.get("location") ?? "").trim();
         const description = String(form.get("description") ?? "").trim();
 
-        if (!title || !location || !description) {
-            return jsonError("Title, location, and description are required", 400);
-        }
-
-        if (
-            title.length > 120 ||
-            location.length > 120 ||
-            description.length > 1000
-        ) {
-            return jsonError(
-                "Title/location max 120 chars; description max 1000 chars",
-                400,
-            );
-        }
+        const validationErr = validateItemTextFields({
+            title,
+            location,
+            description,
+        });
+        if (validationErr) return validationErr;
 
         const validFiles = extractUploadedPhotos(form);
         if (validFiles.length > MAX_FILES_PER_ITEM) {
@@ -100,6 +156,7 @@ export async function handleCreateItem(req: Request): Promise<Response> {
             location,
             description,
             status: "Unclaimed",
+            claimed_at: null,
             images,
             created_at: new Date().toISOString(),
         };
@@ -110,6 +167,91 @@ export async function handleCreateItem(req: Request): Promise<Response> {
         const message = err instanceof Error ? err.message : "Upload failed";
         return jsonError(message, 400);
     }
+}
+
+export async function handleUpdateItem(
+    req: Request,
+    id: string,
+): Promise<Response> {
+    if (!isAdminRequest(req)) {
+        return jsonError("Unauthorized", 401);
+    }
+
+    const existing = findItemOrError(id);
+    if (existing instanceof Response) return existing;
+
+    const body = (await req.json().catch(() => null)) as Record<
+        string,
+        unknown
+    > | null;
+    if (!body || typeof body !== "object") {
+        return jsonError("Invalid JSON body", 400);
+    }
+
+    const title =
+        body.title !== undefined
+            ? String(body.title).trim()
+            : existing.title;
+    const location =
+        body.location !== undefined
+            ? String(body.location).trim()
+            : existing.location;
+    const description =
+        body.description !== undefined
+            ? String(body.description).trim()
+            : existing.description;
+
+    const validationErr = validateItemTextFields({
+        title,
+        location,
+        description,
+    });
+    if (validationErr) return validationErr;
+
+    let category = existing.category;
+    if (body.category !== undefined) {
+        const nextCat = String(body.category).trim();
+        if (!ALLOWED_CATEGORIES.has(nextCat)) {
+            return jsonError("Invalid category", 400);
+        }
+        category = nextCat;
+    }
+
+    let status: ItemStatus = existing.status;
+    let claimedAt: string | null = existing.claimed_at;
+    if (body.status !== undefined) {
+        if (body.status !== "Unclaimed" && body.status !== "Claimed") {
+            return jsonError("Status must be Unclaimed or Claimed", 400);
+        }
+        status = body.status;
+        if (status === "Claimed") {
+            claimedAt =
+                existing.status === "Claimed" && existing.claimed_at
+                    ? existing.claimed_at
+                    : new Date().toISOString();
+        } else {
+            claimedAt = null;
+        }
+    }
+
+    updateItemById(existing.id, {
+        title,
+        category,
+        location,
+        description,
+        status,
+        claimed_at: claimedAt,
+    });
+
+    return Response.json({
+        ...existing,
+        title,
+        category,
+        location,
+        description,
+        status,
+        claimed_at: claimedAt,
+    });
 }
 
 export async function handleAddItemPhotos(
@@ -155,6 +297,38 @@ export async function handleAddItemPhotos(
     }
 }
 
+async function deleteUnreferencedImages(names: string[]): Promise<void> {
+    const unique = Array.from(new Set(names));
+    await Promise.all(
+        unique.map((name) =>
+            isImageReferenced(name) ? Promise.resolve() : deleteStoredImage(name),
+        ),
+    );
+}
+
+export async function handleDeleteItemPhoto(
+    req: Request,
+    id: string,
+    rawFilename: string,
+): Promise<Response> {
+    if (!isAdminRequest(req)) {
+        return jsonError("Unauthorized", 401);
+    }
+
+    const existing = findItemOrError(id);
+    if (existing instanceof Response) return existing;
+
+    const safeName = sanitizeImageName(rawFilename);
+    if (!safeName || !existing.images.includes(safeName)) {
+        return jsonError("Photo not found", 404);
+    }
+
+    const updatedImages = existing.images.filter((img) => img !== safeName);
+    updateItemImages(existing.id, updatedImages);
+    await deleteUnreferencedImages([safeName]);
+    return Response.json({...existing, images: updatedImages});
+}
+
 export async function handleDeleteItem(
     req: Request,
     id: string,
@@ -166,9 +340,28 @@ export async function handleDeleteItem(
     const existing = findItemOrError(id);
     if (existing instanceof Response) return existing;
 
-    await Promise.all(
-        existing.images.map((imgName) => deleteStoredImage(imgName)),
-    );
+    if (existing.status !== "Claimed" || !existing.claimed_at) {
+        return jsonError(
+            "Listing must be marked as Claimed before it can be removed.",
+            409,
+        );
+    }
+
+    const delayMs = getClaimDeleteDelayMs();
+    const claimedMs = Date.parse(existing.claimed_at);
+    const unlockAtMs = claimedMs + delayMs;
+    if (Number.isFinite(claimedMs) && Date.now() < unlockAtMs) {
+        const remaining = formatRemainingWait(unlockAtMs - Date.now());
+        return Response.json(
+            {
+                error: `Claimed listings can be removed in ${remaining}.`,
+                deleteAvailableAt: new Date(unlockAtMs).toISOString(),
+            },
+            {status: 409},
+        );
+    }
+
     deleteItemById(id);
+    await deleteUnreferencedImages(existing.images);
     return new Response(null, {status: 204});
 }

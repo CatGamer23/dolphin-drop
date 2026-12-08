@@ -1,10 +1,25 @@
+import {resolveClientIp} from "./auth";
 import {MAX_FILES_PER_ITEM, MAX_UPLOAD_BYTES, PORT, UPLOAD_DIR,} from "./config";
 import {serveJpegFile, servePublicAsset, withSecurityHeaders,} from "./http";
 import {ensureThumbnail, resolveSafeStoragePath} from "./images";
-import {handleLogin, handleLogout} from "./routes/auth";
-import {handleAddItemPhotos, handleCreateItem, handleDeleteItem, handleGetItems, handleGetStats,} from "./routes/items";
+import {handleLogin, handleLogout, handleSession} from "./routes/auth";
+import {
+    handleAddItemPhotos,
+    handleCreateItem,
+    handleDeleteItem,
+    handleDeleteItemPhoto,
+    handleGetConfig,
+    handleGetItem,
+    handleGetItems,
+    handleGetStats,
+    handleUpdateItem,
+} from "./routes/items";
 
-async function routeGet(pathname: string, url: URL): Promise<Response> {
+async function routeGet(
+    req: Request,
+    pathname: string,
+    url: URL,
+): Promise<Response> {
     const staticAsset = await servePublicAsset(pathname);
     if (staticAsset) return staticAsset;
 
@@ -26,8 +41,13 @@ async function routeGet(pathname: string, url: URL): Promise<Response> {
         return serveJpegFile(safePath);
     }
 
+    if (pathname === "/api/config") return handleGetConfig();
+    if (pathname === "/api/session") return handleSession(req);
     if (pathname === "/api/stats") return handleGetStats();
     if (pathname === "/api/items") return handleGetItems(url);
+    if (pathname.startsWith("/api/items/")) {
+        return handleGetItem(pathname.slice("/api/items/".length));
+    }
 
     return new Response("Not found", {status: 404});
 }
@@ -40,12 +60,12 @@ async function routeRequest(
     const {pathname} = url;
 
     if (req.method === "GET") {
-        return routeGet(pathname, url);
+        return routeGet(req, pathname, url);
     }
 
     if (req.method === "POST") {
         if (pathname === "/api/login") {
-            const clientIp = server.requestIP(req)?.address ?? "local";
+            const clientIp = resolveClientIp(req, server.requestIP(req)?.address);
             return handleLogin(req, clientIp);
         }
         if (pathname === "/api/logout") {
@@ -60,8 +80,26 @@ async function routeRequest(
         }
     }
 
-    if (req.method === "DELETE" && pathname.startsWith("/api/items/")) {
-        return handleDeleteItem(req, pathname.slice("/api/items/".length));
+    if (req.method === "PATCH" && pathname.startsWith("/api/items/")) {
+        return handleUpdateItem(req, pathname.slice("/api/items/".length));
+    }
+
+    if (req.method === "DELETE") {
+        const deletePhotoMatch = pathname.match(
+            /^\/api\/items\/([^/]+)\/photos\/([^/]+)$/,
+        );
+        if (deletePhotoMatch?.[1] && deletePhotoMatch?.[2]) {
+            let decodedName = deletePhotoMatch[2];
+            try {
+                decodedName = decodeURIComponent(deletePhotoMatch[2]);
+            } catch {
+                // Keep raw segment; sanitizeImageName will reject malformed strings
+            }
+            return handleDeleteItemPhoto(req, deletePhotoMatch[1], decodedName);
+        }
+        if (pathname.startsWith("/api/items/")) {
+            return handleDeleteItem(req, pathname.slice("/api/items/".length));
+        }
     }
 
     return new Response("Not found", {status: 404});

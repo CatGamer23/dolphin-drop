@@ -59,6 +59,9 @@ export async function servePublicAsset(
     if (pathname === "/") {
         relativePath = "index.html";
         contentType = "text/html; charset=utf-8";
+    } else if (pathname === "/gallery" || pathname === "/gallery.html") {
+        relativePath = "gallery.html";
+        contentType = "text/html; charset=utf-8";
     } else if (pathname === "/favicon.ico") {
         relativePath = "favicon.ico";
         contentType = "image/x-icon";

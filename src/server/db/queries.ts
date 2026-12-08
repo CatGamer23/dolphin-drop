@@ -1,7 +1,9 @@
+import {PAGE_SIZE} from "../config";
 import {
     db,
     type ItemRecord,
     type ItemRow,
+    type ItemStatus,
     type QueryItemsParams,
     type QueryItemsResult,
     type SortOrder,
@@ -30,6 +32,7 @@ function toRecord(row: ItemRow): ItemRecord {
         location: row.location,
         description: row.description,
         status: row.status,
+        claimed_at: row.claimed_at ?? null,
         images: parseImagesJson(row.images_json),
         created_at: row.created_at,
     };
@@ -88,11 +91,15 @@ export function queryItems(params: QueryItemsParams = {}): QueryItemsResult {
     const start = performance.now();
     const q = (params.q ?? "").trim();
     const category = (params.category ?? "").trim();
+    const status: ItemStatus | "" =
+        params.status === "Unclaimed" || params.status === "Claimed"
+            ? params.status
+            : "";
     const sort: SortOrder =
         params.sort === "oldest" || params.sort === "most_photos"
             ? params.sort
             : "newest";
-    const limit = Math.max(1, Math.min(100, Math.floor(params.limit || 36)));
+    const limit = Math.max(1, Math.min(100, Math.floor(params.limit || PAGE_SIZE)));
     const requestedPage = Math.max(1, Math.floor(params.page || 1));
 
     const conditions: string[] = [];
@@ -101,6 +108,11 @@ export function queryItems(params: QueryItemsParams = {}): QueryItemsResult {
     if (category) {
         conditions.push("items.category = ?");
         bindings.push(category);
+    }
+
+    if (status) {
+        conditions.push("items.status = ?");
+        bindings.push(status);
     }
 
     const fromClause = buildSearchFilters(q, conditions, bindings);
@@ -143,14 +155,18 @@ export function queryItems(params: QueryItemsParams = {}): QueryItemsResult {
 export function getStats(): {
     totalItems: number;
     totalPhotos: number;
+    claimedItems: number;
+    unclaimedItems: number;
     categories: Record<string, number>;
 } {
     const agg = db
         .query(
-            `SELECT COUNT(*) AS totalItems, COALESCE(SUM(json_array_length(images_json)), 0) AS totalPhotos
+            `SELECT COUNT(*)                                                            AS totalItems,
+                    COALESCE(SUM(json_array_length(images_json)), 0)                    AS totalPhotos,
+                    COALESCE(SUM(CASE WHEN status = 'Claimed' THEN 1 ELSE 0 END), 0)    AS claimedItems
              FROM items`,
         )
-        .get() as { totalItems: number; totalPhotos: number };
+        .get() as { totalItems: number; totalPhotos: number; claimedItems: number };
 
     const catRows = db
         .query(`SELECT category, COUNT(*) AS count
@@ -163,16 +179,31 @@ export function getStats(): {
         categories[row.category] = row.count;
     }
 
+    const totalItems = agg?.totalItems ?? 0;
+    const claimedItems = agg?.claimedItems ?? 0;
     return {
-        totalItems: agg?.totalItems ?? 0,
+        totalItems,
         totalPhotos: agg?.totalPhotos ?? 0,
+        claimedItems,
+        unclaimedItems: Math.max(0, totalItems - claimedItems),
         categories,
     };
 }
+
+const imageRefStmt = db.query(`
+    SELECT 1 AS used
+    FROM items, json_each(items.images_json)
+    WHERE json_each.value = ?
+    LIMIT 1
+`);
 
 export function getItemById(id: string): ItemRecord | null {
     const row = db
         .query("SELECT * FROM items WHERE id = ?")
         .get(id) as ItemRow | null;
     return row ? toRecord(row) : null;
+}
+
+export function isImageReferenced(filename: string): boolean {
+    return imageRefStmt.get(filename) !== null;
 }

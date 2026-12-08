@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>Dolphin Drop</title>
+    <link href="/favicon.ico" rel="icon" sizes="any"/>
+    <link href="/images/favicon.png" rel="icon" sizes="100x100" type="image/png"/>
+    <script src="/scripts/gallery.js"></script>
+    <link href="/styles/tokens.css" rel="stylesheet"/>
+    <link href="/styles/layout.css" rel="stylesheet"/>
+    <link href="/styles/cards.css" rel="stylesheet"/>
+    <link href="/styles/modals.css" rel="stylesheet"/>
+    <link href="/styles/gallery.css" rel="stylesheet"/>
+    <script defer src="/scripts/api.js"></script>
+    <script defer src="/scripts/carousel.js"></script>
+</head>
+<body class="gallery-page">
+<main class="gallery-main">
+    <section class="empty-state gallery-error" hidden id="gallery-error">
+        <h2>Photos unavailable</h2>
+        <p id="gallery-error-msg">This listing could not be found or has no photos.</p>
+        <a class="btn-neutral link-btn" href="/">Return to Listings</a>
+    </section>
+
+    <div class="gallery-viewer" hidden id="gallery-viewer">
+        <div class="modal-stage gallery-stage" id="gallery-stage">
+            <button
+                    aria-label="Close photos"
+                    class="gallery-back-btn"
+                    id="gallery-back-btn"
+                    title="Close (Esc)"
+                    type="button"
+            >
+                <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+                    <line x1="19" x2="5" y1="12" y2="12"/>
+                    <polyline points="12 19 5 12 12 5"/>
+                </svg>
+                <span>Back</span>
+            </button>
+            <div class="modal-track" id="gallery-track"></div>
+            <button
+                    aria-label="Previous photo"
+                    class="stage-nav stage-prev"
+                    hidden
+                    id="gallery-prev-btn"
+                    type="button"
+            >
+                <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
+                    <polyline points="15 18 9 12 15 6"/>
+                </svg>
+            </button>
+            <button
+                    aria-label="Next photo"
+                    class="stage-nav stage-next"
+                    hidden
+                    id="gallery-next-btn"
+                    type="button"
+            >
+                <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" viewBox="0 0 24 24">
+                    <polyline points="9 18 15 12 9 6"/>
+                </svg>
+            </button>
+            <div aria-label="Select photo" class="dots gallery-dots" hidden id="gallery-dots" role="group"></div>
+        </div>
+    </div>
+</main>
+</body>
+</html>

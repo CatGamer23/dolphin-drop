@@ -14,6 +14,10 @@ function uploaderMixin() {
     isDragging: false,
     isSubmitting: false,
     isAppendingPhotos: false,
+    isRemovingPhoto: false,
+    isSavingEdit: false,
+    isUpdatingStatus: false,
+    isDeletingItem: false,
     uploadProgress: 0,
     draft: emptyDraft(),
 
@@ -94,6 +98,21 @@ function uploaderMixin() {
       this.syncUploaderUi?.();
     },
 
+    handleMutationError(scope, err, fallbackMessage) {
+      if (err?.status === 401) {
+        this.expireSession?.();
+        this.setError?.(scope, "Session expired — please sign in again.");
+        return;
+      }
+      this.setError?.(scope, err?.message ?? fallbackMessage);
+    },
+
+    applyUpdatedItem(data) {
+      this.selectedItem = data;
+      this.items = this.items.map((it) => (it.id === data.id ? data : it));
+      this.replaceCardInDom?.(data);
+    },
+
     async createItem() {
       if (this.isSubmitting) return;
       this.setError?.("create", "");
@@ -134,11 +153,72 @@ function uploaderMixin() {
         }
         await Promise.all([this.fetchItems(true), this.fetchStats()]);
       } catch (err) {
-        this.setError?.("create", err?.message ?? "Could not create listing");
+        this.handleMutationError("create", err, "Could not create listing");
       } finally {
         this.isSubmitting = false;
         this.uploadProgress = 0;
         this.syncCreateSubmitUi?.();
+      }
+    },
+
+    async saveItemEdit(payload) {
+      if (!this.selectedItem || this.isSavingEdit) return;
+      this.setError?.("detail", "");
+      this.isSavingEdit = true;
+      this.syncDetailAdminUi?.();
+
+      try {
+        const d = this.dom;
+        const body = payload ?? {
+          title: d?.detailEditTitle?.value ?? this.selectedItem.title,
+          category: d?.detailEditCategory?.value ?? this.selectedItem.category,
+          location: d?.detailEditLocation?.value ?? this.selectedItem.location,
+          description:
+              d?.detailEditDescription?.value ?? this.selectedItem.description,
+        };
+        const data = await apiJson(`/api/items/${this.selectedItem.id}`, {
+          method: "PATCH",
+          headers: authHeaders(this.token, true),
+          body: JSON.stringify(body),
+        });
+        this.isSavingEdit = false;
+        this.applyUpdatedItem(data);
+        this.syncDocumentTitle?.();
+        this.renderDetailModal?.();
+        this.cancelItemEdit?.(false);
+        await this.fetchStats?.();
+      } catch (err) {
+        this.handleMutationError("detail", err, "Could not save changes");
+      } finally {
+        this.isSavingEdit = false;
+        this.syncDetailAdminUi?.();
+      }
+    },
+
+    async toggleItemClaimed() {
+      if (!this.selectedItem || this.isUpdatingStatus) return;
+      this.setError?.("detail", "");
+      this.isUpdatingStatus = true;
+      this.syncDetailAdminUi?.();
+
+      const nextStatus =
+          this.selectedItem.status === "Claimed" ? "Unclaimed" : "Claimed";
+      try {
+        const data = await apiJson(`/api/items/${this.selectedItem.id}`, {
+          method: "PATCH",
+          headers: authHeaders(this.token, true),
+          body: JSON.stringify({status: nextStatus}),
+        });
+        this.confirmingDelete = false;
+        this.isUpdatingStatus = false;
+        this.applyUpdatedItem(data);
+        this.renderDetailModal?.();
+        await this.fetchStats?.();
+      } catch (err) {
+        this.handleMutationError("detail", err, "Could not update status");
+      } finally {
+        this.isUpdatingStatus = false;
+        this.syncDetailAdminUi?.();
       }
     },
 
@@ -166,34 +246,76 @@ function uploaderMixin() {
             },
         );
 
-        this.selectedItem = data;
-        this.items = this.items.map((it) => (it.id === data.id ? data : it));
-        this.replaceCardInDom?.(data);
+        this.applyUpdatedItem(data);
         this.modalIndex = Math.max(0, data.images.length - files.length);
-        this.setCardImage(data.id, this.modalIndex);
         this.renderDetailModal?.();
         this.scrollThumbIntoView();
         await this.fetchStats();
       } catch (err) {
-        this.setError?.("detail", err?.message ?? "Could not upload photos");
+        this.handleMutationError("detail", err, "Could not upload photos");
       } finally {
         this.isAppendingPhotos = false;
         this.syncDetailAppendUi?.();
       }
     },
 
-    async removeItem(id) {
+    async removePhotoFromSelected(filename) {
+      const targetName = filename || this.activeModalImage?.();
+      if (!this.selectedItem || !targetName || this.isRemovingPhoto) return;
+
       this.setError?.("detail", "");
+      this.isRemovingPhoto = true;
+      this.syncDetailAppendUi?.();
+
+      try {
+        const removedIdx = this.selectedItem.images.indexOf(targetName);
+        const data = await apiJson(
+            `/api/items/${this.selectedItem.id}/photos/${encodeURIComponent(targetName)}`,
+            {
+              method: "DELETE",
+              headers: authHeaders(this.token),
+            },
+        );
+        const nextLen = data.images.length;
+        if (nextLen === 0) {
+          this.modalIndex = 0;
+        } else if (removedIdx !== -1 && removedIdx < this.modalIndex) {
+          this.modalIndex = Math.max(0, this.modalIndex - 1);
+        } else if (this.modalIndex >= nextLen) {
+          this.modalIndex = nextLen - 1;
+        }
+        this.applyUpdatedItem(data);
+        this.renderDetailModal?.();
+        this.scrollThumbIntoView?.();
+        await this.fetchStats?.();
+      } catch (err) {
+        this.handleMutationError("detail", err, "Could not remove photo");
+      } finally {
+        this.isRemovingPhoto = false;
+        this.syncDetailAppendUi?.();
+      }
+    },
+
+    async removeItem(id) {
+      if (this.isDeletingItem) return;
+      this.setError?.("detail", "");
+      this.isDeletingItem = true;
+      this.syncDetailAdminUi?.();
+
       try {
         await apiJson(`/api/items/${id}`, {
           method: "DELETE",
           headers: authHeaders(this.token),
         });
         clearTimeout(this.modalCloseTimer);
+        this.confirmingDelete = false;
+        this.isEditingItem = false;
         this.modalOpen = false;
         this.selectedItem = null;
         this.lastCardEl = null;
         this.detailReturnFocusEl = null;
+        this.syncUrlForSelectedItem?.(null);
+        this.syncDocumentTitle?.();
         this.syncOverlayVisibility?.();
         this.items = this.items.filter((item) => item.id !== id);
         this.totalItems = Math.max(0, this.totalItems - 1);
@@ -202,7 +324,11 @@ function uploaderMixin() {
         this.focusElement?.(this.dom?.createOpenBtn ?? this.dom?.searchInput);
         await this.fetchStats();
       } catch (err) {
-        this.setError?.("detail", err?.message ?? "Could not delete listing");
+        this.confirmingDelete = false;
+        this.handleMutationError("detail", err, "Could not delete listing");
+      } finally {
+        this.isDeletingItem = false;
+        this.syncDetailAdminUi?.();
       }
     },
   };

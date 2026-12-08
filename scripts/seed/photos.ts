@@ -59,6 +59,22 @@ async function fetchBuffer(
 }
 
 /**
+ * Clears all listings and sessions from the SQLite database while leaving cached image files on disk intact.
+ *
+ * @param db - Target SQLite database handle.
+ */
+export function resetDatabaseData(db: Database): void {
+    console.log("Resetting SQLite tables (items, sessions) and FTS index...");
+    // noinspection SqlWithoutWhere
+    db.run("DELETE FROM items");
+    // noinspection SqlResolve,SqlWithoutWhere
+    db.run("DELETE FROM sessions");
+    // noinspection SqlResolve
+    db.run("INSERT INTO items_fts(items_fts) VALUES('rebuild')");
+    db.run("VACUUM");
+}
+
+/**
  * Deletes previously seeded `seed-*` database rows, full uploads, and thumbnail files.
  *
  * @param db - Target SQLite database handle.
@@ -139,8 +155,30 @@ export async function buildPhotoPool(options: {
     uploadDir: string;
     /** Image compression and persistence callback. */
     saveImageBuffer: (bytes: Uint8Array, filename?: string) => Promise<string>;
+    /** Skip remote downloads and reuse existing JPEG files already present in `uploadDir`. */
+    reuseExistingOnly?: boolean;
 }): Promise<PhotoPoolResult> {
-    const {picsumCount, createVariants, uploadDir, saveImageBuffer} = options;
+    const {
+        picsumCount,
+        createVariants,
+        uploadDir,
+        saveImageBuffer,
+        reuseExistingOnly = false,
+    } = options;
+
+    const categoryImageSets = Object.fromEntries(
+        CATEGORIES.map((cat) => [cat, [] as string[][]]),
+    ) as Record<Category, string[][]>;
+    const allSavedImages: string[] = [];
+
+    if (reuseExistingOnly) {
+        const existingUploads = readdirSync(uploadDir)
+            .filter((f) => /\.(jpg|jpeg|png|webp)$/i.test(f))
+            .sort();
+        allSavedImages.push(...existingUploads);
+        console.log(`Reusing ${allSavedImages.length} existing image files from ${uploadDir}.`);
+        return {categoryImageSets, allSavedImages};
+    }
 
     console.log("Fetching DummyJSON product catalog...");
     let products: DummyProduct[] = [];
@@ -160,10 +198,6 @@ export async function buildPhotoPool(options: {
     }
     console.log(`Fetched ${products.length} product metadata entries.`);
 
-    const categoryImageSets = Object.fromEntries(
-        CATEGORIES.map((cat) => [cat, [] as string[][]]),
-    ) as Record<Category, string[][]>;
-    const allSavedImages: string[] = [];
     let fetchedCount = 0;
 
     const productsWithPhotos = products.filter((p) => (p.images?.length ?? 0) > 0);

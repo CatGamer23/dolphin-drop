@@ -1,6 +1,5 @@
-import {type Category, DEFAULT_CATEGORIES} from "../../src/server/config";
 import type {ItemRecord} from "../../src/server/db/connection";
-import {ITEM_TEMPLATES, LOCATIONS} from "./data";
+import {pickSeedTemplate} from "./data";
 import type {buildPhotoPool, PhotoPoolResult} from "./photos";
 
 /**
@@ -20,11 +19,7 @@ export function buildSeedRecords(
     const records: ItemRecord[] = [];
 
     for (let i = 0; i < itemCount; i++) {
-        const category: Category = DEFAULT_CATEGORIES[i % DEFAULT_CATEGORIES.length]!;
-        const templates = ITEM_TEMPLATES[category];
-        const tpl = templates[i % templates.length]!;
-        const note = tpl.notes[i % tpl.notes.length]!;
-        const location = LOCATIONS[(i * 7 + 3) % LOCATIONS.length]!;
+        const {category, title, note, location} = pickSeedTemplate(i);
 
         // Pick 2 to 5 photos for ~90% of items, 1 photo for ~8%, 0 photos for ~2%
         let images: string[] = [];
@@ -60,7 +55,7 @@ export function buildSeedRecords(
 
         records.push({
             id: `seed-${String(i + 1).padStart(5, "0")}`,
-            title: `${tpl.title} (#${i + 1})`,
+            title: `${title} (#${i + 1})`,
             category,
             location,
             description: `${note} Logged by Campus Safety intake #${1000 + i}.`,

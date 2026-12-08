@@ -1,4 +1,5 @@
-import {buildPhotoPool, cleanExistingSeedData} from "./seed/photos";
+import {buildExtremeSeedRecords} from "./seed/extreme";
+import {buildPhotoPool, cleanExistingSeedData, resetDatabaseData} from "./seed/photos";
 import {buildSeedRecords} from "./seed/records";
 
 /**
@@ -11,6 +12,12 @@ interface SeedCliOptions {
     picsumCount: number;
     /** Whether to purge existing `seed-*` records and files before seeding. */
     reset: boolean;
+    /** Whether to wipe all database rows (`items`, `sessions`) while keeping cached images on disk. */
+    resetDb: boolean;
+    /** Whether to skip remote downloads and reuse existing local images in `uploads/`. */
+    reusePhotos: boolean;
+    /** Whether to generate extreme-scale & edge-case records for performance testing. */
+    extreme: boolean;
     /** Whether to generate cropped/modulated detail photo variants from downloaded base photos. */
     createVariants: boolean;
     /** Target storage environment (`"test"` or `"prod"`). */
@@ -24,9 +31,12 @@ interface SeedCliOptions {
  */
 function parseArgs(): SeedCliOptions {
     const args = process.argv.slice(2);
-    let itemCount = 2500;
+    let itemCount: number | null = null;
     let picsumCount = 140;
     let reset = false;
+    let resetDb = false;
+    let reusePhotos = false;
+    let extreme = false;
     let createVariants = true;
     let env: "test" | "prod" = "test";
 
@@ -37,6 +47,12 @@ function parseArgs(): SeedCliOptions {
             picsumCount = Math.max(0, Number(arg.split("=")[1]) || 140);
         } else if (arg === "--reset") {
             reset = true;
+        } else if (arg === "--reset-db") {
+            resetDb = true;
+        } else if (arg === "--reuse-photos") {
+            reusePhotos = true;
+        } else if (arg === "--extreme") {
+            extreme = true;
         } else if (arg === "--no-variants") {
             createVariants = false;
         } else if (arg === "--env=prod") {
@@ -45,7 +61,16 @@ function parseArgs(): SeedCliOptions {
             env = "test";
         }
     }
-    return {itemCount, picsumCount, reset, createVariants, env};
+    return {
+        itemCount: itemCount ?? (extreme ? 50_000 : 2500),
+        picsumCount,
+        reset,
+        resetDb,
+        reusePhotos,
+        extreme,
+        createVariants,
+        env,
+    };
 }
 
 /**
@@ -53,7 +78,16 @@ function parseArgs(): SeedCliOptions {
  */
 async function main(): Promise<void> {
     const startedAt = performance.now();
-    const {itemCount, picsumCount, reset, createVariants, env} = parseArgs();
+    const {
+        itemCount,
+        picsumCount,
+        reset,
+        resetDb,
+        reusePhotos,
+        extreme,
+        createVariants,
+        env,
+    } = parseArgs();
 
     if (!process.env.DOLPHIN_ENV) {
         process.env.DOLPHIN_ENV = env;
@@ -72,16 +106,24 @@ async function main(): Promise<void> {
     if (reset) {
         await cleanExistingSeedData(db, UPLOAD_DIR, THUMB_DIR);
     }
+    if (resetDb) {
+        resetDatabaseData(db);
+    }
 
     const photoPool = await buildPhotoPool({
         picsumCount,
         createVariants,
         uploadDir: UPLOAD_DIR,
         saveImageBuffer,
+        reuseExistingOnly: reusePhotos,
     });
 
-    console.log(`Generating ${itemCount} lost & found database records...`);
-    const records = buildSeedRecords(itemCount, photoPool);
+    console.log(
+        `Generating ${itemCount} ${extreme ? "extreme stress-test" : "lost & found"} database records...`,
+    );
+    const records = extreme
+        ? buildExtremeSeedRecords(itemCount, photoPool)
+        : buildSeedRecords(itemCount, photoPool);
 
     const dbStart = performance.now();
     insertItemsBulk(records);

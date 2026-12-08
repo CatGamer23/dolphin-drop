@@ -1,5 +1,34 @@
-import type {Category} from "../../src/server/config";
+import {type Category, DEFAULT_CATEGORIES} from "../../src/server/config";
 import type {buildSeedRecords} from "./records";
+
+/**
+ * Deterministic template fields selected for a given seed record index.
+ */
+export interface SeedTemplateChoice {
+    /** Selected listing category. */
+    category: Category;
+    /** Template listing title. */
+    title: string;
+    /** Selected intake note text. */
+    note: string;
+    /** Selected campus location string. */
+    location: string;
+}
+
+/**
+ * Selects a deterministic category, template title, intake note, and location for seed index `index`.
+ *
+ * @param index - Zero-based record index.
+ * @returns Selected {@link SeedTemplateChoice} values.
+ */
+export function pickSeedTemplate(index: number): SeedTemplateChoice {
+    const category: Category = DEFAULT_CATEGORIES[index % DEFAULT_CATEGORIES.length]!;
+    const templates = ITEM_TEMPLATES[category];
+    const tpl = templates[index % templates.length]!;
+    const note = tpl.notes[index % tpl.notes.length]!;
+    const location = LOCATIONS[(index * 7 + 3) % LOCATIONS.length]!;
+    return {category, title: tpl.title, note, location};
+}
 
 /**
  * Sample campus locations used when synthesizing seed lost-and-found listings.

@@ -97,13 +97,16 @@ bun run seed -- --items=3000 --picsum=150 --reset
 
 Available flags:
 
-| Flag               | Default | Description                                                                |
-|--------------------|---------|----------------------------------------------------------------------------|
-| `--items=<n>`      | `2500`  | Number of synthetic listings to generate (minimum `10`)                    |
-| `--picsum=<n>`     | `140`   | Number of sample base photos to download from Picsum (`0` skips downloads) |
-| `--reset`          | `false` | Remove existing `seed-*` records and files before seeding                  |
-| `--no-variants`    | `false` | Skip generating cropped/modulated detail variants from base photos         |
-| `--env=test\|prod` | `test`  | Target environment (`test` or `prod`) unless `DOLPHIN_ENV` is set          |
+| Flag               | Default                           | Description                                                                             |
+|--------------------|-----------------------------------|-----------------------------------------------------------------------------------------|
+| `--items=<n>`      | `2500` (`50000` with `--extreme`) | Number of synthetic listings to generate (minimum `10`)                                 |
+| `--picsum=<n>`     | `140`                             | Number of sample base photos to download from Picsum (`0` skips downloads)              |
+| `--reset`          | `false`                           | Remove existing `seed-*` records and files before seeding                               |
+| `--reset-db`       | `false`                           | Clear all rows from `items` and `sessions` and rebuild FTS, keeping cached image files  |
+| `--reuse-photos`   | `false`                           | Skip remote image downloads and reuse existing JPEG files in `uploads/`                 |
+| `--extreme`        | `false`                           | Generate extreme-scale & edge-case records (50k default) for performance stress testing |
+| `--no-variants`    | `false`                           | Skip generating cropped/modulated detail variants from base photos                      |
+| `--env=test\|prod` | `test`                            | Target environment (`test` or `prod`) unless `DOLPHIN_ENV` is set                       |
 
 ---
 

@@ -1,6 +1,7 @@
 import {describe, expect, test} from "bun:test";
 import {CATEGORIES, type Category} from "../../src/server/config";
 import {ITEM_TEMPLATES, LOCATIONS, mapDummyCategory} from "../../scripts/seed/data";
+import {buildExtremeSeedRecords} from "../../scripts/seed/extreme";
 import {buildSeedRecords} from "../../scripts/seed/records";
 
 describe("seed data and record builder", () => {
@@ -61,6 +62,48 @@ describe("seed data and record builder", () => {
         expect(poolRecords[0]!.images.length).toBe(1);
         // Every record has unique images within its own gallery
         for (const rec of poolRecords) {
+            expect(new Set(rec.images).size).toBe(rec.images.length);
+        }
+    });
+
+    test("buildExtremeSeedRecords creates schema-valid extreme edge-case and stress records", () => {
+        const fakeImages = Array.from({length: 60}, (_, i) => `img-${i + 1}.jpg`);
+        const records = buildExtremeSeedRecords(120, {
+            categoryImageSets: {
+                Electronics: [],
+                "Keys & Cards": [],
+                "Bags & Bottles": [],
+                Clothing: [],
+                Other: [],
+            },
+            allSavedImages: fakeImages,
+        });
+
+        expect(records.length).toBe(120);
+        // Showcase max-length fields and 50-photo gallery
+        const maxRec = records[0]!;
+        expect(maxRec.id.length).toBe(64);
+        expect(maxRec.title.length).toBe(120);
+        expect(maxRec.location.length).toBe(120);
+        expect(maxRec.description.length).toBe(1000);
+        expect(maxRec.images.length).toBe(50);
+
+        // Minimal 1-char and 0-photo record
+        const minRec = records.find((r) => r.id === "ext-min-1char");
+        expect(minRec).toBeDefined();
+        expect(minRec!.title).toBe("X");
+        expect(minRec!.images).toEqual([]);
+
+        // Every generated record respects field length and image uniqueness bounds
+        for (const rec of records) {
+            expect(rec.id.length).toBeGreaterThanOrEqual(1);
+            expect(rec.id.length).toBeLessThanOrEqual(64);
+            expect(rec.title.length).toBeGreaterThanOrEqual(1);
+            expect(rec.title.length).toBeLessThanOrEqual(120);
+            expect(rec.location.length).toBeGreaterThanOrEqual(1);
+            expect(rec.location.length).toBeLessThanOrEqual(120);
+            expect(rec.description.length).toBeGreaterThanOrEqual(1);
+            expect(rec.description.length).toBeLessThanOrEqual(1000);
             expect(new Set(rec.images).size).toBe(rec.images.length);
         }
     });

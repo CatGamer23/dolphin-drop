@@ -1129,10 +1129,14 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
     test("automatic focus, focus restoration, focus trap, and keyboard shortcuts work", async () => {
         const {vm, mockDoc} = loadClientApp(async () => new Response("{}"));
         const makeDomStub = () => ({
-            setAttribute: () => {},
-            addEventListener: () => {},
-            append: () => {},
-            appendChild: () => {},
+            setAttribute: () => {
+            },
+            addEventListener: () => {
+            },
+            append: () => {
+            },
+            appendChild: () => {
+            },
             style: {},
         });
         Object.assign(mockDoc, {
@@ -1149,9 +1153,12 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             isConnected: true,
             value: "",
             classList: {
-                add: () => {},
-                remove: () => {},
-                toggle: () => {},
+                add: () => {
+                },
+                remove: () => {
+                },
+                toggle: () => {
+                },
             },
             closest: () => null,
             focus: () => {
@@ -1211,13 +1218,21 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             createError: {hidden: true, textContent: ""},
             clearPhotosBtn: {hidden: true},
             dropzoneSub: {textContent: ""},
-            previewGrid: {hidden: true, replaceChildren: () => {}},
+            previewGrid: {
+                hidden: true, replaceChildren: () => {
+                }
+            },
             uploadProgressWrap: {hidden: true},
             uploadProgressBar: {value: 0},
             uploadProgressLabel: {textContent: ""},
             createCancelBtn: {disabled: false},
             createSubmitBtn: {disabled: false, textContent: ""},
-            dropzone: {classList: {toggle: () => {}}},
+            dropzone: {
+                classList: {
+                    toggle: () => {
+                    }
+                }
+            },
             detailOverlay,
             detailSheet,
             detailCategory: {textContent: ""},
@@ -1229,13 +1244,23 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             detailPrevBtn: {hidden: false},
             detailNextBtn: {hidden: false},
             detailCounter: {hidden: false, textContent: ""},
-            detailThumbs: {hidden: false, replaceChildren: () => {}, appendChild: () => {}, querySelectorAll: () => []},
+            detailThumbs: {
+                hidden: false, replaceChildren: () => {
+                }, appendChild: () => {
+                }, querySelectorAll: () => []
+            },
             detailTrack: {
-                classList: {add: () => {}, remove: () => {}},
+                classList: {
+                    add: () => {
+                    }, remove: () => {
+                    }
+                },
                 style: {},
                 offsetWidth: 0,
-                replaceChildren: () => {},
-                appendChild: () => {},
+                replaceChildren: () => {
+                },
+                appendChild: () => {
+                },
                 querySelectorAll: () => [],
             },
             detailAppendWrap: {hidden: true},
@@ -1249,7 +1274,11 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
 
         // '/' focuses & selects search when not in editable input
         let prevented = false;
-        vm.handleKeydown({key: "/", preventDefault: () => { prevented = true; }});
+        vm.handleKeydown({
+            key: "/", preventDefault: () => {
+                prevented = true;
+            }
+        });
         expect(prevented).toBe(true);
         expect(focusLog.at(-1)).toBe("search-input");
         expect(selectLog.at(-1)).toBe("search-input");
@@ -1259,7 +1288,9 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         vm.handleKeydown({
             key: "/",
             target: {tagName: "INPUT"},
-            preventDefault: () => { prevented = true; },
+            preventDefault: () => {
+                prevented = true;
+            },
         });
         expect(prevented).toBe(false);
 
@@ -1268,7 +1299,9 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             key: "k",
             ctrlKey: true,
             target: {tagName: "INPUT"},
-            preventDefault: () => { prevented = true; },
+            preventDefault: () => {
+                prevented = true;
+            },
         });
         expect(prevented).toBe(true);
         expect(focusLog.at(-1)).toBe("search-input");
@@ -1279,7 +1312,10 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         expect(focusLog.at(-1)).toBe("pass");
         // Tab wraps inside login sheet
         (mockDoc as Record<string, unknown>).activeElement = loginCancelBtn;
-        vm.handleKeydown({key: "Tab", preventDefault: () => {}});
+        vm.handleKeydown({
+            key: "Tab", preventDefault: () => {
+            }
+        });
         expect(focusLog.at(-1)).toBe("pass");
         vm.closeLoginModal();
         expect(focusLog.at(-1)).toBe("login-open-btn");
@@ -1315,9 +1351,15 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         const cardBtn = makeFocusable("card-multi-1");
         vm.openItem(multiPhotoItem, {currentTarget: cardBtn});
         expect(vm.dom.detailCounter.hidden).toBe(false);
-        vm.handleKeydown({key: "End", preventDefault: () => {}});
+        vm.handleKeydown({
+            key: "End", preventDefault: () => {
+            }
+        });
         expect(vm.modalIndex).toBe(2);
-        vm.handleKeydown({key: "Home", preventDefault: () => {}});
+        vm.handleKeydown({
+            key: "Home", preventDefault: () => {
+            }
+        });
         expect(vm.modalIndex).toBe(0);
         vm.closeItem();
         await new Promise((r) => setTimeout(r, 300));
@@ -1354,7 +1396,12 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             emptyTitle,
             emptyBody,
             emptyClearBtn,
-            itemsGrid: {hidden: true, children: [], classList: {remove: () => {}}},
+            itemsGrid: {
+                hidden: true, children: [], classList: {
+                    remove: () => {
+                    }
+                }
+            },
             loadingLabel: {hidden: false},
             statsCounts: {hidden: true},
             shownCount: {textContent: ""},
@@ -1487,10 +1534,14 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
 
         try {
             const makeDomStub = () => ({
-                setAttribute: () => {},
-                addEventListener: () => {},
-                append: () => {},
-                appendChild: () => {},
+                setAttribute: () => {
+                },
+                addEventListener: () => {
+                },
+                append: () => {
+                },
+                appendChild: () => {
+                },
                 style: {},
             });
             Object.assign(mockDoc, {
@@ -1524,7 +1575,10 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 },
             };
             const deleteConfirmBtn = {disabled: false, textContent: "Yes, Remove"};
-            const deleteCancelBtn = {disabled: false, focus: () => {}};
+            const deleteCancelBtn = {
+                disabled: false, focus: () => {
+                }
+            };
             const editBtnAnims: unknown[] = [];
             const saveBtnAnims: unknown[] = [];
             const claimBtnAnims: unknown[] = [];
@@ -1544,18 +1598,36 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 brandTitle: {textContent: ""},
                 brandSubtitle: {textContent: ""},
                 brandLogo: {alt: ""},
-                categoryFilter: {value: "", options: [{value: ""}], remove: () => {}, appendChild: () => {}},
-                createCategory: {value: "", replaceChildren: () => {}, appendChild: () => {}},
-                detailEditCategory: {value: "", replaceChildren: () => {}, appendChild: () => {}},
+                categoryFilter: {
+                    value: "", options: [{value: ""}], remove: () => {
+                    }, appendChild: () => {
+                    }
+                },
+                createCategory: {
+                    value: "", replaceChildren: () => {
+                    }, appendChild: () => {
+                    }
+                },
+                detailEditCategory: {
+                    value: "", replaceChildren: () => {
+                    }, appendChild: () => {
+                    }
+                },
                 maxPhotosLabel: {textContent: ""},
                 maxUploadMbLabel: {textContent: ""},
                 loginOpenBtn: {hidden: false},
                 adminActions: {hidden: true},
-                createOpenBtn: {focus: () => {}},
+                createOpenBtn: {
+                    focus: () => {
+                    }
+                },
                 toolbar: {querySelectorAll: () => []},
                 clearPhotosBtn: {hidden: true},
                 dropzoneSub: {textContent: ""},
-                previewGrid: {hidden: true, replaceChildren: () => {}},
+                previewGrid: {
+                    hidden: true, replaceChildren: () => {
+                    }
+                },
                 detailOverlay: {hidden: true, getAnimations: () => []},
                 detailSheet: detailSheetObj,
                 detailCategory: {textContent: ""},
@@ -1566,19 +1638,27 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 detailTitle: {textContent: ""},
                 detailLocation: {textContent: ""},
                 detailDescription: {textContent: ""},
-                detailContent: {hidden: false, animate: () => {}},
+                detailContent: {
+                    hidden: false, animate: () => {
+                    }
+                },
                 detailEditForm: {
                     hidden: true,
-                    animate: () => {},
+                    animate: () => {
+                    },
                     getBoundingClientRect: () => ({top: 220, bottom: 420}),
                 },
-                detailEditTitle: {value: "", focus: () => {}},
+                detailEditTitle: {
+                    value: "", focus: () => {
+                    }
+                },
                 detailEditLocation: {value: ""},
                 detailEditDescription: {value: ""},
                 detailEditBtn: {
                     textContent: "",
                     disabled: false,
-                    focus: () => {},
+                    focus: () => {
+                    },
                     getAnimations: () => [],
                     getBoundingClientRect: () => ({left: 0, top: 0, width: 110, height: 36}),
                     animate: (kf: unknown) => {
@@ -1605,7 +1685,10 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 detailClaimBtn: {
                     textContent: "",
                     disabled: false,
-                    classList: {toggle: () => {}},
+                    classList: {
+                        toggle: () => {
+                        }
+                    },
                     getAnimations: () => [],
                     getBoundingClientRect: () => ({
                         left: editModeRect ? 250 : 120,
@@ -1620,19 +1703,28 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 },
                 detailCarousel: {hidden: false},
                 detailTrack: {
-                    classList: {add: () => {}, remove: () => {}},
+                    classList: {
+                        add: () => {
+                        }, remove: () => {
+                        }
+                    },
                     style: {},
                     offsetWidth: 0,
                     replaceChildren: () => {
                         trackRebuildCount += 1;
                     },
-                    appendChild: () => {},
+                    appendChild: () => {
+                    },
                     querySelectorAll: () => [],
                 },
                 detailPrevBtn: {hidden: false},
                 detailNextBtn: {hidden: false},
                 detailCounter: {hidden: false, textContent: ""},
-                detailThumbs: {hidden: false, replaceChildren: () => {}, appendChild: () => {}, querySelectorAll: () => []},
+                detailThumbs: {
+                    hidden: false, replaceChildren: () => {
+                    }, appendChild: () => {
+                    }, querySelectorAll: () => []
+                },
                 detailAppendWrap: {
                     hidden: true,
                     getBoundingClientRect: () => ({top: 680, bottom: 730, height: 50}),
@@ -1659,7 +1751,12 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 emptyBody: {textContent: ""},
                 emptyClearBtn: {hidden: true},
                 skeletonGrid: {hidden: true},
-                itemsGrid: {hidden: false, children: [], classList: {remove: () => {}}},
+                itemsGrid: {
+                    hidden: false, children: [], classList: {
+                        remove: () => {
+                        }
+                    }
+                },
                 loadingLabel: {hidden: true},
                 statsCounts: {hidden: false},
                 shownCount: {textContent: ""},
@@ -1796,13 +1893,16 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 children: [] as unknown[],
                 classList: {
                     active: false,
-                    add: () => {},
-                    remove: () => {},
+                    add: () => {
+                    },
+                    remove: () => {
+                    },
                     toggle: (_c: string, f: boolean) => {
                         node.classList.active = f;
                     },
                 },
-                setAttribute: () => {},
+                setAttribute: () => {
+                },
                 append: (...items: unknown[]) => {
                     for (const item of items) {
                         const obj = item as { id?: string; children?: unknown[] };
@@ -1851,13 +1951,21 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 closeCalls += 1;
                 mockWin.closed = true;
             },
-            history: {length: 1, replaceState: () => {}, back: () => {}},
+            history: {
+                length: 1, replaceState: () => {
+                }, back: () => {
+                }
+            },
             location: {
                 href: "http://localhost:3000/gallery?item=g-1&photo=1",
                 search: "?item=g-1&photo=1",
-                assign: () => {},
+                assign: () => {
+                },
             },
-            matchMedia: () => ({matches: false, addEventListener: () => {}}),
+            matchMedia: () => ({
+                matches: false, addEventListener: () => {
+                }
+            }),
             addEventListener: (type: string, fn: (evt: unknown) => void) => {
                 const list = listeners.get(`win:${type}`) ?? [];
                 list.push(fn);
@@ -1904,7 +2012,11 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         // Escape triggers closeTab()
         let escPrevented = false;
         listeners.get("win:keydown")?.forEach((fn) =>
-            fn({key: "Escape", preventDefault: () => { escPrevented = true; }}),
+            fn({
+                key: "Escape", preventDefault: () => {
+                    escPrevented = true;
+                }
+            }),
         );
         expect(escPrevented).toBe(true);
         expect(closeCalls).toBe(1);

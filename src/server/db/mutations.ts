@@ -14,7 +14,12 @@ const upsertStmt = db.prepare(
 
 const updateItemStmt = db.prepare(
     `UPDATE items
-     SET title = ?, category = ?, location = ?, description = ?, status = ?, claimed_at = ?
+     SET title = ?,
+         category = ?,
+         location = ?,
+         description = ?,
+         status = ?,
+         claimed_at = ?
      WHERE id = ?`,
 );
 
@@ -31,7 +36,7 @@ type ItemColumnTuple = readonly [
     string,
     string,
     ItemStatus,
-    string | null,
+        string | null,
     string,
     string,
 ];

@@ -161,9 +161,9 @@ export function getStats(): {
 } {
     const agg = db
         .query(
-            `SELECT COUNT(*)                                                            AS totalItems,
-                    COALESCE(SUM(json_array_length(images_json)), 0)                    AS totalPhotos,
-                    COALESCE(SUM(CASE WHEN status = 'Claimed' THEN 1 ELSE 0 END), 0)    AS claimedItems
+            `SELECT COUNT(*)                                                         AS totalItems,
+                    COALESCE(SUM(json_array_length(images_json)), 0)                 AS totalPhotos,
+                    COALESCE(SUM(CASE WHEN status = 'Claimed' THEN 1 ELSE 0 END), 0) AS claimedItems
              FROM items`,
         )
         .get() as { totalItems: number; totalPhotos: number; claimedItems: number };

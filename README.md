@@ -1,38 +1,48 @@
 # Dolphin Drop
 
-A fast, self-hosted **Campus Safety Lost & Found** web application built with [Bun](https://bun.sh), SQLite (WAL mode + FTS5 trigram search), [`sharp`](https://sharp.pixelplumbing.com/), and zero-dependency vanilla HTML/CSS/JS.
+A fast, self-hosted **Campus Safety Lost & Found** web application built with [Bun](https://bun.sh), SQLite (WAL mode +
+FTS5 trigram search), [`sharp`](https://sharp.pixelplumbing.com/), and zero-dependency vanilla HTML/CSS/JS.
 
-Designed originally for Le Moyne College Campus Safety, Dolphin Drop lets students and staff browse and search found items quickly while giving Campus Safety admins a simple, authenticated workflow to post listings and multi-photo galleries.
+Designed originally for Le Moyne College Campus Safety, Dolphin Drop lets students and staff browse and search found
+items quickly while giving Campus Safety admins a simple, authenticated workflow to post listings and multi-photo
+galleries.
 
 ---
 
 ## Features
 
-- **Fast Search & Filtering**: Sub-millisecond/low-millisecond SQLite FTS5 trigram full-text search (with `LIKE` fallback for 1–2 character queries), category filtering, sorting (`Newest First`, `Oldest First`, `Most Photos`), and infinite scroll + manual `Load More`.
+- **Fast Search & Filtering**: Sub-millisecond/low-millisecond SQLite FTS5 trigram full-text search (with `LIKE`
+  fallback for 1–2 character queries), category filtering, sorting (`Newest First`, `Oldest First`, `Most Photos`), and
+  infinite scroll + manual `Load More`.
 - **Multi-Photo Galleries & Uploader**:
-  - Up to **10 photos per listing** (up to **50 MB** per raw upload by default).
-  - Drag-and-drop queue with reordering, cover selection, upload progress bar, and post-creation photo appending.
-  - Server-side magic-byte validation (JPEG, PNG, WebP), automatic EXIF/GPS metadata stripping, orientation normalization, iterative JPEG compression, and lazy 640px thumbnail generation.
-  - Card & fullscreen detail carousels with touch swipe + edge resistance, thumbnail strip, and FLIP grid transitions.
+    - Up to **10 photos per listing** (up to **50 MB** per raw upload by default).
+    - Drag-and-drop queue with reordering, cover selection, upload progress bar, and post-creation photo appending.
+    - Server-side magic-byte validation (JPEG, PNG, WebP), automatic EXIF/GPS metadata stripping, orientation
+      normalization, iterative JPEG compression, and lazy 640px thumbnail generation.
+    - Card & fullscreen detail carousels with touch swipe + edge resistance, thumbnail strip, and FLIP grid transitions.
 - **Themes & Accessibility**:
-  - Light, Dark, and System (`Auto`) themes with a pre-paint bootstrap script to prevent light/dark flash and smooth theme transitions.
-  - Respects `prefers-reduced-motion: reduce`.
-  - Automatic modal focus & focus restoration, modal `Tab` focus trapping, keyboard-navigable listing cards, and global keyboard shortcuts.
+    - Light, Dark, and System (`Auto`) themes with a pre-paint bootstrap script to prevent light/dark flash and smooth
+      theme transitions.
+    - Respects `prefers-reduced-motion: reduce`.
+    - Automatic modal focus & focus restoration, modal `Tab` focus trapping, keyboard-navigable listing cards, and
+      global keyboard shortcuts.
 - **Security-First Design**:
-  - Strict Content Security Policy (`default-src 'self'`, zero inline scripts/styles/handlers, zero external CDN dependencies).
-  - Timing-safe admin login (`ADMIN_PASSWORD`), high-entropy Bearer session tokens, per-IP login rate limiting (`429` + `Retry-After` after 10 failed attempts), and strict path-traversal protection on uploads/assets.
+    - Strict Content Security Policy (`default-src 'self'`, zero inline scripts/styles/handlers, zero external CDN
+      dependencies).
+    - Timing-safe admin login (`ADMIN_PASSWORD`), high-entropy Bearer session tokens, per-IP login rate limiting
+      (`429` + `Retry-After` after 10 failed attempts), and strict path-traversal protection on uploads/assets.
 
 ---
 
 ## Tech Stack
 
-| Layer | Technology |
-| --- | --- |
-| Runtime & HTTP Server | Bun (`Bun.serve`) |
-| Database & Search | `bun:sqlite` (WAL mode + FTS5 trigram virtual table) |
-| Image Processing | `sharp` |
-| Frontend | Vanilla HTML, CSS (tokens/layout/cards/modals), ES JS |
-| Language & Tests | TypeScript (`tsc --noEmit`), `bun test` |
+| Layer                 | Technology                                            |
+|-----------------------|-------------------------------------------------------|
+| Runtime & HTTP Server | Bun (`Bun.serve`)                                     |
+| Database & Search     | `bun:sqlite` (WAL mode + FTS5 trigram virtual table)  |
+| Image Processing      | `sharp`                                               |
+| Frontend              | Vanilla HTML, CSS (tokens/layout/cards/modals), ES JS |
+| Language & Tests      | TypeScript (`tsc --noEmit`), `bun test`               |
 
 ---
 
@@ -74,65 +84,65 @@ Designed originally for Le Moyne College Campus Safety, Dolphin Drop lets studen
 
 All settings can be configured via `.env` or environment variables (see [`.env.example`](.env.example)):
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `PORT` | `3000` | HTTP server port |
-| `DOLPHIN_ENV` | `production` | Storage environment (`production` or `test`) |
-| `DOLPHIN_DATA_DIR` | *(auto)* | Optional custom directory overriding `data/<env>/` |
-| `TRUST_PROXY` | `false` | Trust `CF-Connecting-IP` / `X-Forwarded-For` / `X-Real-IP` for login rate limiting |
-| `APP_NAME` | `Dolphin Drop` | Application title served via `/api/config` |
-| `APP_SUBTITLE` | `Campus Safety — Lost & Found` | Subtitle served via `/api/config` |
-| `CAMPUS_NAME` | `Le Moyne College` | Institution name (`alt` text) served via `/api/config` |
-| `CATEGORIES` | `Electronics,Keys & Cards,...` | Comma-separated listing categories served via `/api/config` |
-| `PAGE_SIZE` | `36` | Listings fetched per page |
-| `ADMIN_PASSWORD` | *(required for login)* | Password required to sign in as admin |
-| `SESSION_TTL_HOURS` | `12` | Admin Bearer session lifetime (hours) |
-| `MAX_SESSIONS` | `64` | Maximum concurrent active admin sessions |
-| `LOGIN_RATE_WINDOW_MINUTES` | `15` | Rate-limit lockout window for failed logins (minutes) |
-| `MAX_LOGIN_FAILURES` | `10` | Failed login attempts per IP before returning `429` |
-| `CLAIM_DELETE_DELAY_HOURS` | `24` | Wait time after marking `Claimed` before deletion is allowed (`0` for immediate) |
-| `MAX_FILES_PER_ITEM` | `10` | Maximum photos allowed per listing |
-| `MAX_UPLOAD_MB` | `50` | Maximum upload size per photo (MB) |
-| `TARGET_MAX_MB` | `12` | Target compressed JPEG size ceiling (MB) |
-| `MAX_IMAGE_DIM` | `2400` | Maximum width/height (px) for stored full images |
-| `THUMB_MAX_DIM` | `640` | Maximum width/height (px) for card thumbnails |
-| `UPLOAD_CONCURRENCY` | `3` | Bounded parallel image compression workers per upload |
+| Variable                    | Default                        | Description                                                                        |
+|-----------------------------|--------------------------------|------------------------------------------------------------------------------------|
+| `PORT`                      | `3000`                         | HTTP server port                                                                   |
+| `DOLPHIN_ENV`               | `production`                   | Storage environment (`production` or `test`)                                       |
+| `DOLPHIN_DATA_DIR`          | *(auto)*                       | Optional custom directory overriding `data/<env>/`                                 |
+| `TRUST_PROXY`               | `false`                        | Trust `CF-Connecting-IP` / `X-Forwarded-For` / `X-Real-IP` for login rate limiting |
+| `APP_NAME`                  | `Dolphin Drop`                 | Application title served via `/api/config`                                         |
+| `APP_SUBTITLE`              | `Campus Safety — Lost & Found` | Subtitle served via `/api/config`                                                  |
+| `CAMPUS_NAME`               | `Le Moyne College`             | Institution name (`alt` text) served via `/api/config`                             |
+| `CATEGORIES`                | `Electronics,Keys & Cards,...` | Comma-separated listing categories served via `/api/config`                        |
+| `PAGE_SIZE`                 | `36`                           | Listings fetched per page                                                          |
+| `ADMIN_PASSWORD`            | *(required for login)*         | Password required to sign in as admin                                              |
+| `SESSION_TTL_HOURS`         | `12`                           | Admin Bearer session lifetime (hours)                                              |
+| `MAX_SESSIONS`              | `64`                           | Maximum concurrent active admin sessions                                           |
+| `LOGIN_RATE_WINDOW_MINUTES` | `15`                           | Rate-limit lockout window for failed logins (minutes)                              |
+| `MAX_LOGIN_FAILURES`        | `10`                           | Failed login attempts per IP before returning `429`                                |
+| `CLAIM_DELETE_DELAY_HOURS`  | `24`                           | Wait time after marking `Claimed` before deletion is allowed (`0` for immediate)   |
+| `MAX_FILES_PER_ITEM`        | `10`                           | Maximum photos allowed per listing                                                 |
+| `MAX_UPLOAD_MB`             | `50`                           | Maximum upload size per photo (MB)                                                 |
+| `TARGET_MAX_MB`             | `12`                           | Target compressed JPEG size ceiling (MB)                                           |
+| `MAX_IMAGE_DIM`             | `2400`                         | Maximum width/height (px) for stored full images                                   |
+| `THUMB_MAX_DIM`             | `640`                          | Maximum width/height (px) for card thumbnails                                      |
+| `UPLOAD_CONCURRENCY`        | `3`                            | Bounded parallel image compression workers per upload                              |
 
 ---
 
 ## Keyboard Shortcuts
 
-| Context | Shortcut | Action |
-| --- | --- | --- |
-| Global (browsing) | `/` or `Ctrl+K` / `Cmd+K` | Focus and select the search bar |
-| Search input | `Escape` | Clear search text (or blur if already empty) |
-| Focused listing card | `Enter` or `Space` | Open item detail modal |
-| Focused listing card | `ArrowLeft` / `ArrowRight` | Cycle card photos (when >1 photo) |
-| Detail modal | `ArrowLeft` / `ArrowRight` | Previous / next photo |
-| Detail modal | `Home` / `End` | Jump to first / last photo |
-| Any open modal | `Tab` / `Shift+Tab` | Cycle focus within the modal |
-| Any open modal | `Escape` | Close the active modal and restore focus |
+| Context              | Shortcut                   | Action                                       |
+|----------------------|----------------------------|----------------------------------------------|
+| Global (browsing)    | `/` or `Ctrl+K` / `Cmd+K`  | Focus and select the search bar              |
+| Search input         | `Escape`                   | Clear search text (or blur if already empty) |
+| Focused listing card | `Enter` or `Space`         | Open item detail modal                       |
+| Focused listing card | `ArrowLeft` / `ArrowRight` | Cycle card photos (when >1 photo)            |
+| Detail modal         | `ArrowLeft` / `ArrowRight` | Previous / next photo                        |
+| Detail modal         | `Home` / `End`             | Jump to first / last photo                   |
+| Any open modal       | `Tab` / `Shift+Tab`        | Cycle focus within the modal                 |
+| Any open modal       | `Escape`                   | Close the active modal and restore focus     |
 
 ---
 
 ## HTTP API
 
-| Method | Endpoint | Auth | Description |
-| --- | --- | --- | --- |
-| `GET` | `/api/config` | Public | Public runtime configuration (branding, categories, limits, claim delay) |
-| `GET` | `/api/session` | Public | Check whether the current Bearer token is still valid |
-| `GET` | `/api/items` | Public | Query listings (`q`, `category`, `status`, `sort`, `page`, `limit`) |
-| `GET` | `/api/items/:id` | Public | Fetch a single listing (used for `?item=<id>` deep links) |
-| `GET` | `/api/stats` | Public | Total items, total photos, claimed/unclaimed & per-category counts |
-| `GET` | `/uploads/:file` | Public | Serve compressed full-size JPEG image |
-| `GET` | `/thumbs/:file` | Public | Serve (or lazily generate) 640px JPEG thumbnail |
-| `POST` | `/api/login` | Public | Exchange `ADMIN_PASSWORD` for a Bearer token |
-| `POST` | `/api/logout` | Admin | Revoke the active Bearer session token |
-| `POST` | `/api/items` | Admin | Create a listing (`multipart/form-data` with `photos`) |
-| `PATCH` | `/api/items/:id` | Admin | Edit listing details (`title`, `category`, `location`, `description`) or toggle `status` (`Unclaimed` / `Claimed`) |
-| `POST` | `/api/items/:id/photos` | Admin | Append photos to an existing listing |
-| `DELETE` | `/api/items/:id/photos/:file` | Admin | Remove a specific photo and its thumbnail from a listing |
-| `DELETE` | `/api/items/:id` | Admin | Delete a `Claimed` listing after `CLAIM_DELETE_DELAY_HOURS` has elapsed |
+| Method   | Endpoint                      | Auth   | Description                                                                                                        |
+|----------|-------------------------------|--------|--------------------------------------------------------------------------------------------------------------------|
+| `GET`    | `/api/config`                 | Public | Public runtime configuration (branding, categories, limits, claim delay)                                           |
+| `GET`    | `/api/session`                | Public | Check whether the current Bearer token is still valid                                                              |
+| `GET`    | `/api/items`                  | Public | Query listings (`q`, `category`, `status`, `sort`, `page`, `limit`)                                                |
+| `GET`    | `/api/items/:id`              | Public | Fetch a single listing (used for `?item=<id>` deep links)                                                          |
+| `GET`    | `/api/stats`                  | Public | Total items, total photos, claimed/unclaimed & per-category counts                                                 |
+| `GET`    | `/uploads/:file`              | Public | Serve compressed full-size JPEG image                                                                              |
+| `GET`    | `/thumbs/:file`               | Public | Serve (or lazily generate) 640px JPEG thumbnail                                                                    |
+| `POST`   | `/api/login`                  | Public | Exchange `ADMIN_PASSWORD` for a Bearer token                                                                       |
+| `POST`   | `/api/logout`                 | Admin  | Revoke the active Bearer session token                                                                             |
+| `POST`   | `/api/items`                  | Admin  | Create a listing (`multipart/form-data` with `photos`)                                                             |
+| `PATCH`  | `/api/items/:id`              | Admin  | Edit listing details (`title`, `category`, `location`, `description`) or toggle `status` (`Unclaimed` / `Claimed`) |
+| `POST`   | `/api/items/:id/photos`       | Admin  | Append photos to an existing listing                                                                               |
+| `DELETE` | `/api/items/:id/photos/:file` | Admin  | Remove a specific photo and its thumbnail from a listing                                                           |
+| `DELETE` | `/api/items/:id`              | Admin  | Delete a `Claimed` listing after `CLAIM_DELETE_DELAY_HOURS` has elapsed                                            |
 
 ---
 
@@ -154,7 +164,8 @@ Available flags: `--items=<n>`, `--picsum=<n>`, `--reset`, `--no-variants`, `--e
 
 ### Running Tests & Typechecks
 
-Automated tests run against an isolated temporary directory (`DOLPHIN_DATA_DIR`) and ephemeral port (`PORT=0`), leaving `data/production/` and `data/test/` untouched:
+Automated tests run against an isolated temporary directory (`DOLPHIN_DATA_DIR`) and ephemeral port (`PORT=0`), leaving
+`data/production/` and `data/test/` untouched:
 
 ```sh
 bun test           # Run unit and integration tests
@@ -168,10 +179,14 @@ bun run check      # Run both typecheck and test suite
 
 To deploy Dolphin Drop for another college or university:
 
-1. **Replace Campus Branding**: Swap out [`public/images/lemoyne-logo.svg`](public/images/lemoyne-logo.svg), [`public/images/favicon.png`](public/images/favicon.png), and [`public/favicon.ico`](public/favicon.ico), and update the header branding/title in [`public/index.html`](public/index.html). *(Note: Campus logos and trademarks are not part of the open-source codebase.)*
+1. **Replace Campus Branding**: Swap out [`public/images/lemoyne-logo.svg`](public/images/lemoyne-logo.svg), [
+   `public/images/favicon.png`](public/images/favicon.png), and [`public/favicon.ico`](public/favicon.ico), and update
+   the header branding/title in [`public/index.html`](public/index.html). *(Note: Campus logos and trademarks are not
+   part of the open-source codebase.)*
 2. **Customize Branding, Colors & Categories**:
-   - Set `APP_NAME`, `APP_SUBTITLE`, `CAMPUS_NAME`, and `CATEGORIES` in `.env` (automatically served to the frontend via `/api/config`).
-   - Update `--brand-green*` and `--brand-gold*` tokens in [`public/styles/tokens.css`](public/styles/tokens.css).
+    - Set `APP_NAME`, `APP_SUBTITLE`, `CAMPUS_NAME`, and `CATEGORIES` in `.env` (automatically served to the frontend
+      via `/api/config`).
+    - Update `--brand-green*` and `--brand-gold*` tokens in [`public/styles/tokens.css`](public/styles/tokens.css).
 3. **Attribution**: Keep the copyright/attribution notice and link back to the upstream repository:
    `https://github.com/CatGamer23/dolphin-drop`
 
@@ -251,6 +266,7 @@ dolphin-drop/
 
 ## Attribution & License
 
-Originally created at **Dolphin Drop** — [https://github.com/CatGamer23/dolphin-drop](https://github.com/CatGamer23/dolphin-drop).
+Originally created at **Dolphin
+Drop** — [https://github.com/CatGamer23/dolphin-drop](https://github.com/CatGamer23/dolphin-drop).
 
 See [NOTICE](NOTICE) for required attribution and branding notices, and [LICENSE](LICENSE) for license terms.

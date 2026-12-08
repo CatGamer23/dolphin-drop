@@ -1,12 +1,6 @@
 import {createHash, randomBytes, timingSafeEqual} from "node:crypto";
 import {isIP} from "node:net";
-import {
-    getTrustProxy,
-    LOGIN_RATE_WINDOW_MINUTES,
-    MAX_LOGIN_FAILURES,
-    MAX_SESSIONS,
-    SESSION_TTL_HOURS,
-} from "./config";
+import {getTrustProxy, LOGIN_RATE_WINDOW_MINUTES, MAX_LOGIN_FAILURES, MAX_SESSIONS, SESSION_TTL_HOURS,} from "./config";
 
 const SESSION_TTL_MS = SESSION_TTL_HOURS * 60 * 60 * 1000;
 const RATE_WINDOW_MS = LOGIN_RATE_WINDOW_MINUTES * 60 * 1000;

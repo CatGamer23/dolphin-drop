@@ -9,19 +9,10 @@ import {
     UPLOAD_CONCURRENCY,
 } from "../config";
 import type {ItemRecord, ItemStatus, SortOrder} from "../db/connection";
-import {
-    deleteItemById,
-    insertItem,
-    updateItemById,
-    updateItemImages,
-} from "../db/mutations";
+import {deleteItemById, insertItem, updateItemById, updateItemImages,} from "../db/mutations";
 import {getItemById, getStats, isImageReferenced, queryItems} from "../db/queries";
 import {jsonError} from "../http";
-import {
-    deleteStoredImage,
-    sanitizeImageName,
-    saveCompressedImage,
-} from "../images";
+import {deleteStoredImage, sanitizeImageName, saveCompressedImage,} from "../images";
 
 const SAFE_ITEM_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 

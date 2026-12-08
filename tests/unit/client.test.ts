@@ -166,6 +166,7 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         expect(css).toContain(".theme-select");
         expect(css).toContain(".brand-subtitle-compact");
         expect(css).toContain("text-overflow: ellipsis");
+        expect(css).toContain("min-height: 40px");
         expect(galleryCss).toContain("height: 100dvh");
         expect(galleryCss).toContain("min-height: 0");
         expect(galleryCss).toContain("justify-content: center");

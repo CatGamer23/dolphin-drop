@@ -232,4 +232,4 @@ dolphin-drop/
 
 Originally created at **Dolphin Drop** — [https://github.com/CatGamer23/dolphin-drop](https://github.com/CatGamer23/dolphin-drop).
 
-See [NOTICE](NOTICE) for required attribution and branding notices, and `LICENSE` for license terms.
+See [NOTICE](NOTICE) for required attribution and branding notices, and [LICENSE](LICENSE) for license terms.

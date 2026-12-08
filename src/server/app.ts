@@ -67,7 +67,7 @@ async function routeRequest(
     return new Response("Not found", {status: 404});
 }
 
-export function startServer(port = PORT) {
+export function startServer(port: number = PORT): Bun.Server<undefined> {
     return Bun.serve({
         port,
         maxRequestBodySize: MAX_UPLOAD_BYTES * MAX_FILES_PER_ITEM + 2 * 1024 * 1024,

@@ -316,11 +316,14 @@ function dolphinDrop() {
 
     triggerThemeTransition(prevResolved, nextResolved) {
       if (prevResolved === nextResolved || prefersReducedMotion()) return;
-      const root = document.documentElement;
+      const classList = /** @type {DOMTokenList | undefined} */ (
+          document.documentElement?.classList
+      );
+      if (!classList) return;
       clearTimeout(this.themeTransitionTimer);
-      root.classList?.add("is-theme-transitioning");
+      classList.add("is-theme-transitioning");
       this.themeTransitionTimer = setTimeout(() => {
-        root.classList?.remove("is-theme-transitioning");
+        classList.remove("is-theme-transitioning");
       }, 320);
     },
 

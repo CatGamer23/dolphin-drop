@@ -1,6 +1,8 @@
 import "../helpers/test-env";
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
+import {readdirSync} from "node:fs";
 import {join} from "node:path";
+import sharp from "sharp";
 import {startServer} from "../../src/server/app";
 import {clearLoginFailures} from "../../src/server/auth";
 import {db} from "../../src/server/db/connection";
@@ -127,12 +129,17 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
             new File(["not-an-image"], "bad.jpg", {type: "image/jpeg"}),
         );
 
+        const uploadsBeforeRollback = readdirSync(UPLOAD_DIR).sort();
+        const thumbsBeforeRollback = readdirSync(THUMB_DIR).sort();
+
         const rollbackRes = await fetch(`${baseUrl}/api/items`, {
             method: "POST",
             headers: {Authorization: `Bearer ${token}`},
             body: rollbackFd,
         });
         expect(rollbackRes.status).toBe(400);
+        expect(readdirSync(UPLOAD_DIR).sort()).toEqual(uploadsBeforeRollback);
+        expect(readdirSync(THUMB_DIR).sort()).toEqual(thumbsBeforeRollback);
 
         // Create valid multi-photo listing (3 images: PNG, WebP, JPEG) with unknown category coerced
         const createFd = new FormData();
@@ -236,7 +243,63 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
         for (const img of updated.images) {
             expect(await Bun.file(join(UPLOAD_DIR, img)).exists()).toBe(false);
             expect(await Bun.file(join(THUMB_DIR, img)).exists()).toBe(false);
+            const deletedFullRes = await fetch(`${baseUrl}/uploads/${img}`);
+            expect(deletedFullRes.status).toBe(404);
+            const deletedThumbRes = await fetch(`${baseUrl}/thumbs/${img}`);
+            expect(deletedThumbRes.status).toBe(404);
         }
+
+        // Large >15 MB photo upload is accepted, resized/compressed under 15 MB, and auto-deleted with listing
+        const largeWidth = 2800;
+        const largeHeight = 2100;
+        const rawPixels = Buffer.allocUnsafe(largeWidth * largeHeight * 3);
+        for (let i = 0; i < rawPixels.length; i += 3) {
+            rawPixels[i] = (i * 17) & 0xff;
+            rawPixels[i + 1] = (i * 31) & 0xff;
+            rawPixels[i + 2] = (i * 53) & 0xff;
+        }
+        const largePng = await sharp(rawPixels, {
+            raw: {width: largeWidth, height: largeHeight, channels: 3},
+        })
+            .png({compressionLevel: 0})
+            .toBuffer();
+        expect(largePng.byteLength).toBeGreaterThan(15 * 1024 * 1024);
+
+        const largeFd = new FormData();
+        largeFd.append("title", "Large Camera Photo");
+        largeFd.append("category", "Electronics");
+        largeFd.append("location", "Reilly Center");
+        largeFd.append("description", "High-res camera upload test");
+        largeFd.append(
+            "photos",
+            new File([new Uint8Array(largePng)], "camera.png", {type: "image/png"}),
+        );
+
+        const largeCreateRes = await fetch(`${baseUrl}/api/items`, {
+            method: "POST",
+            headers: {Authorization: `Bearer ${token}`},
+            body: largeFd,
+        });
+        expect(largeCreateRes.status).toBe(201);
+        const largeCreated = (await largeCreateRes.json()) as {
+            id: string;
+            images: string[];
+        };
+        expect(largeCreated.images.length).toBe(1);
+        const largeImgName = largeCreated.images[0]!;
+        const storedLarge = Bun.file(join(UPLOAD_DIR, largeImgName));
+        expect(storedLarge.size).toBeLessThan(15 * 1024 * 1024);
+        const storedMeta = await sharp(await storedLarge.arrayBuffer()).metadata();
+        expect(storedMeta.width).toBeLessThanOrEqual(2400);
+        expect(storedMeta.height).toBeLessThanOrEqual(2400);
+
+        const delLargeRes = await fetch(`${baseUrl}/api/items/${largeCreated.id}`, {
+            method: "DELETE",
+            headers: {Authorization: `Bearer ${token}`},
+        });
+        expect(delLargeRes.status).toBe(204);
+        expect(await Bun.file(join(UPLOAD_DIR, largeImgName)).exists()).toBe(false);
+        expect(await Bun.file(join(THUMB_DIR, largeImgName)).exists()).toBe(false);
 
         // Logout revokes token immediately
         const logoutRes = await fetch(`${baseUrl}/api/logout`, {

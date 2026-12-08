@@ -1,7 +1,15 @@
 import {buildPhotoPool, cleanExistingSeedData} from "./seed/photos";
 import {buildSeedRecords} from "./seed/records";
 
-function parseArgs() {
+interface SeedCliOptions {
+    itemCount: number;
+    picsumCount: number;
+    reset: boolean;
+    createVariants: boolean;
+    env: "test" | "production";
+}
+
+function parseArgs(): SeedCliOptions {
     const args = process.argv.slice(2);
     let itemCount = 2500;
     let picsumCount = 140;
@@ -27,7 +35,7 @@ function parseArgs() {
     return {itemCount, picsumCount, reset, createVariants, env};
 }
 
-async function main() {
+async function main(): Promise<void> {
     const startedAt = performance.now();
     const {itemCount, picsumCount, reset, createVariants, env} = parseArgs();
 

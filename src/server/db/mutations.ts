@@ -18,7 +18,18 @@ const updateImagesStmt = db.prepare(
 
 const deleteByIdStmt = db.prepare("DELETE FROM items WHERE id = ?");
 
-function bindItemArgs(item: ItemRecord) {
+type ItemColumnTuple = readonly [
+    string,
+    string,
+    string,
+    string,
+    string,
+    ItemRecord["status"],
+    string,
+    string,
+];
+
+function bindItemArgs(item: ItemRecord): ItemColumnTuple {
     return [
         item.id,
         item.title,

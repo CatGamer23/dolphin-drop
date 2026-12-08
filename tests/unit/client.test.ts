@@ -46,7 +46,10 @@ function loadClientApp(
         sessionStorage,
     };
 
-    const mockDoc = {
+    const mockDoc: {
+        documentElement: { dataset: Record<string, string>; classList?: unknown };
+        querySelector: () => unknown;
+    } = {
         documentElement: {dataset},
         querySelector: () => null,
     };
@@ -250,7 +253,7 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 fallbackAnimCalls += 1;
             },
         };
-        mockDoc.querySelector = () => sheetNode as any;
+        mockDoc.querySelector = () => sheetNode;
         vm2.openItem(item, {
             currentTarget: {
                 getBoundingClientRect: () => ({
@@ -390,19 +393,27 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
 
         await vm.loadMore();
         expect(vm.items).toBe(originalArrayRef);
-        expect(vm.items.map((x: any) => x.id)).toEqual(["1", "2", "3", "4"]);
+        expect((vm.items as Array<{ id: string }>).map((x) => x.id)).toEqual([
+            "1",
+            "2",
+            "3",
+            "4",
+        ]);
         expect(vm.hasMore).toBe(false);
     });
 
     test("sliding carousels and smooth search reconciliation work without skeletons or jumps", async () => {
         class MockClassList {
             private set = new Set<string>();
+
             add(...names: string[]) {
                 names.forEach((n) => this.set.add(n));
             }
+
             remove(...names: string[]) {
                 names.forEach((n) => this.set.delete(n));
             }
+
             toggle(name: string, force?: boolean) {
                 if (force === undefined) {
                     if (this.set.has(name)) this.set.delete(name);
@@ -413,12 +424,15 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                     this.set.delete(name);
                 }
             }
+
             contains(name: string) {
                 return this.set.has(name);
             }
+
             syncFromString(str: string) {
                 this.set = new Set(str.split(/\s+/).filter(Boolean));
             }
+
             toString() {
                 return [...this.set].join(" ");
             }
@@ -440,30 +454,36 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             offsetLeft = 0;
             offsetWidth = 300;
             dataset: Record<string, string> = {};
-            animations: Array<{keyframes: unknown; options: unknown}> = [];
+            animations: Array<{ keyframes: unknown; options: unknown }> = [];
             rect = {left: 0, top: 0, width: 280, height: 320, bottom: 320};
             classList = new MockClassList();
-            private _className = "";
 
             constructor(tag: string) {
                 this.tagName = tag;
             }
+
+            private _className = "";
+
             get className() {
                 return this._className;
             }
+
             set className(val: string) {
                 this._className = val;
                 this.classList.syncFromString(val);
             }
+
             setAttribute(k: string, v: string) {
                 this.attrs[k] = v;
                 if (k === "src") this.src = v;
                 if (k === "alt") this.alt = v;
                 if (k === "loading") this.loading = v;
             }
+
             removeAttribute(k: string) {
                 delete this.attrs[k];
             }
+
             cloneNode(deep = false) {
                 const clone = new MockEl(this.tagName);
                 clone.className = this._className;
@@ -477,7 +497,10 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 }
                 return clone;
             }
-            addEventListener() {}
+
+            addEventListener() {
+            }
+
             append(...nodes: MockEl[]) {
                 for (const node of nodes) {
                     if (node.tagName === "#fragment") {
@@ -489,10 +512,12 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                     this.children.push(node);
                 }
             }
+
             appendChild(node: MockEl) {
                 this.append(node);
                 return node;
             }
+
             insertBefore(node: MockEl, ref: MockEl | null) {
                 if (node.tagName === "#fragment") {
                     for (const child of [...node.children]) {
@@ -511,6 +536,7 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 }
                 return node;
             }
+
             removeChild(node: MockEl) {
                 const idx = this.children.indexOf(node);
                 if (idx !== -1) {
@@ -518,19 +544,23 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                     node.parentNode = null;
                 }
             }
+
             remove() {
                 this.parentNode?.removeChild(this);
             }
+
             replaceWith(next: MockEl) {
                 if (!this.parentNode) return;
                 this.parentNode.insertBefore(next, this);
                 this.remove();
             }
+
             replaceChildren(...nodes: MockEl[]) {
                 for (const c of this.children) c.parentNode = null;
                 this.children = [];
                 this.append(...nodes);
             }
+
             querySelectorAll(selector: string): MockEl[] {
                 const cls = selector.startsWith(".") ? selector.slice(1) : null;
                 const res: MockEl[] = [];
@@ -546,15 +576,19 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                 walk(this);
                 return res;
             }
+
             querySelector(selector: string): MockEl | null {
                 return this.querySelectorAll(selector)[0] ?? null;
             }
+
             getBoundingClientRect() {
                 return this.rect;
             }
+
             getAnimations() {
                 return [];
             }
+
             animate(keyframes: unknown, options: unknown) {
                 this.animations.push({keyframes, options});
                 const anim: {
@@ -670,7 +704,14 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             localStorage,
             sessionStorage,
         };
-        const mockDoc = {
+        const mockDoc: {
+            documentElement: { dataset: Record<string, string>; classList?: MockClassList };
+            createElement: (tag: string) => MockEl;
+            createElementNS: (_ns: string, tag: string) => MockEl;
+            createDocumentFragment: () => MockEl;
+            getElementById: (id: string) => MockEl | null;
+            querySelector: () => MockEl | null;
+        } = {
             documentElement: {dataset},
             createElement: (tag: string) => new MockEl(tag),
             createElementNS: (_ns: string, tag: string) => new MockEl(tag),
@@ -703,7 +744,10 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
                     queryMs: 1.2,
                 });
             },
-            {createObjectURL: () => "blob:1", revokeObjectURL: () => {}},
+            {
+                createObjectURL: () => "blob:1", revokeObjectURL: () => {
+                }
+            },
             undefined,
         )();
         vm.$nextTick = (fn?: () => void) => fn?.();
@@ -795,10 +839,12 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         // item-1 DOM node is reused and FLIP-animated, item-2 becomes exiting ghost, item-3 enters
         expect(vm.cardEls.get("item-1")).toBe(item1CardBefore);
         expect(item1CardBefore.animations.length).toBe(2);
-        expect((item1CardBefore.animations[1]?.keyframes as Array<{transform: string}>)[0]?.transform).toContain("-300.0px");
+        expect((item1CardBefore.animations[1]?.keyframes as Array<{
+            transform: string
+        }>)[0]?.transform).toContain("-300.0px");
         expect(item2CardBefore.classList.contains("card-exiting")).toBe(true);
         expect(item2CardBefore.animations.length).toBe(2);
-        expect((item2CardBefore.animations[1]?.keyframes as Array<{opacity: number}>)[1]?.opacity).toBe(0);
+        expect((item2CardBefore.animations[1]?.keyframes as Array<{ opacity: number }>)[1]?.opacity).toBe(0);
         const item3Card = vm.cardEls.get("item-3") as MockEl;
         expect(item3Card.animations.length).toBe(1);
         expect(byId.get("items-grid")!.children).toEqual([item3Card, item1CardBefore]);
@@ -847,12 +893,12 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         // Theme switcher smoothly slides 100px left out of the way
         expect(themeSwitcherEl.animations.length).toBe(1);
         expect(
-            (themeSwitcherEl.animations[0]?.keyframes as Array<{transform: string}>)[0]?.transform,
+            (themeSwitcherEl.animations[0]?.keyframes as Array<{ transform: string }>)[0]?.transform,
         ).toContain("100.0px");
         // + Add Item button slides in from right
         expect(createOpenBtn.animations.length).toBe(1);
         expect(
-            (createOpenBtn.animations[0]?.keyframes as Array<{transform: string}>)[0]?.transform,
+            (createOpenBtn.animations[0]?.keyframes as Array<{ transform: string }>)[0]?.transform,
         ).toContain("24px");
         // Logout button morphs in from Admin Login's spot & ghost fades out at exact screen offset
         expect(logoutBtn.animations.length).toBe(1);
@@ -868,7 +914,7 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         // Theme switcher slides back right (-100px -> 0)
         expect(themeSwitcherEl.animations.length).toBe(2);
         expect(
-            (themeSwitcherEl.animations[1]?.keyframes as Array<{transform: string}>)[0]?.transform,
+            (themeSwitcherEl.animations[1]?.keyframes as Array<{ transform: string }>)[0]?.transform,
         ).toContain("-100.0px");
         // Admin Login morphs back in and 2 ghosts (+ Add Item & Logout) animate out
         expect(loginOpenBtn.animations.length).toBe(1);
@@ -891,7 +937,7 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         autoBtn.offsetWidth = 56;
 
         const rootClassList = new MockClassList();
-        (mockDoc.documentElement as any).classList = rootClassList;
+        mockDoc.documentElement.classList = rootClassList;
 
         Object.assign(vm.dom, {
             themeSlider: themeSliderEl,
@@ -932,26 +978,39 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             images: ["u1.jpg", "u2.jpg", "u3.jpg"],
         };
 
+        interface UploadProgressEvent {
+            lengthComputable: boolean;
+            loaded: number;
+            total: number;
+        }
+
         class MockXHR {
+            listeners = new Map<string, () => void>();
             upload = {
-                listeners: new Map<string, (evt: any) => void>(),
-                addEventListener(type: string, fn: (evt: any) => void) {
+                listeners: new Map<string, (evt: UploadProgressEvent) => void>(),
+                addEventListener(
+                    type: string,
+                    fn: (evt: UploadProgressEvent) => void,
+                ) {
                     this.listeners.set(type, fn);
                 },
             };
-            listeners = new Map<string, () => void>();
             status = 201;
             responseText = JSON.stringify(createdItem);
             headers: Record<string, string> = {};
 
-            open() {}
-            setRequestHeader(k: string, v: string) {
+            open(): void {
+            }
+
+            setRequestHeader(k: string, v: string): void {
                 this.headers[k] = v;
             }
-            addEventListener(type: string, fn: () => void) {
+
+            addEventListener(type: string, fn: () => void): void {
                 this.listeners.set(type, fn);
             }
-            send(fd: FormData) {
+
+            send(fd: FormData): void {
                 uploadedFormDatas.push(fd);
                 this.upload.listeners.get("progress")?.({
                     lengthComputable: true,
@@ -967,8 +1026,11 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             }
         }
 
-        const prevXhr = (globalThis as any).XMLHttpRequest;
-        (globalThis as any).XMLHttpRequest = MockXHR;
+        const globalWithXhr = globalThis as unknown as {
+            XMLHttpRequest: unknown;
+        };
+        const prevXhr = globalWithXhr.XMLHttpRequest;
+        globalWithXhr.XMLHttpRequest = MockXHR;
         try {
             const {vm, revokedUrls} = loadClientApp(async (url: string) => {
                 if (url === "/api/items/uploaded-1/photos") {
@@ -1022,7 +1084,7 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             expect(vm.modalIndex).toBe(1);
             expect(vm.cardIndex(appendedItem)).toBe(1);
         } finally {
-            (globalThis as any).XMLHttpRequest = prevXhr;
+            globalWithXhr.XMLHttpRequest = prevXhr;
         }
     });
 });

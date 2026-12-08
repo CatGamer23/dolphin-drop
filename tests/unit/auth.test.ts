@@ -1,6 +1,14 @@
 import "../helpers/test-env";
 import {describe, expect, test} from "bun:test";
-import {clearLoginFailures, getLoginRetryAfterSec, isAdminRequest, recordLoginFailure, resolveClientIp, revokeAdminSession, verifyAdminLogin,} from "../../src/server/auth";
+import {
+    clearLoginFailures,
+    getLoginRetryAfterSec,
+    isAdminRequest,
+    recordLoginFailure,
+    resolveClientIp,
+    revokeAdminSession,
+    verifyAdminLogin,
+} from "../../src/server/auth";
 import {db} from "../../src/server/db/connection";
 
 describe("auth security model", () => {

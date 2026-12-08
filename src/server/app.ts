@@ -1,11 +1,6 @@
 import {resolveClientIp} from "./auth";
 import {MAX_FILES_PER_ITEM, MAX_UPLOAD_BYTES, PORT, UPLOAD_DIR,} from "./config";
-import {
-    maybeCompressResponse,
-    serveJpegFile,
-    servePublicAsset,
-    withSecurityHeaders,
-} from "./http";
+import {maybeCompressResponse, serveJpegFile, servePublicAsset, withSecurityHeaders,} from "./http";
 import {ensureThumbnail, resolveSafeStoragePath} from "./images";
 import {handleLogin, handleLogout, handleSession} from "./routes/auth";
 import {

@@ -1,14 +1,7 @@
 import "../helpers/test-env";
 import {describe, expect, test} from "bun:test";
-import {
-    clearLoginFailures,
-    getLoginRetryAfterSec,
-    isAdminRequest,
-    recordLoginFailure,
-    resolveClientIp,
-    revokeAdminSession,
-    verifyAdminLogin,
-} from "../../src/server/auth";
+import {clearLoginFailures, getLoginRetryAfterSec, isAdminRequest, recordLoginFailure, resolveClientIp, revokeAdminSession, verifyAdminLogin,} from "../../src/server/auth";
+import {db} from "../../src/server/db/connection";
 
 describe("auth security model", () => {
     test("rejects invalid, empty, oversized, and non-string passwords", () => {
@@ -53,8 +46,20 @@ describe("auth security model", () => {
         });
         expect(isAdminRequest(tamperedReq)).toBe(false);
 
+        // Session digest is persisted in SQLite and removed on revoke
+        // noinspection SqlResolve
+        const sessionCountBefore = (
+            db.query("SELECT COUNT(*) AS count FROM sessions").get() as { count: number }
+        ).count;
+        expect(sessionCountBefore).toBeGreaterThanOrEqual(1);
+
         revokeAdminSession(validReq);
         expect(isAdminRequest(validReq)).toBe(false);
+        // noinspection SqlResolve
+        const sessionCountAfter = (
+            db.query("SELECT COUNT(*) AS count FROM sessions").get() as { count: number }
+        ).count;
+        expect(sessionCountAfter).toBe(sessionCountBefore - 1);
     });
 
     test("revoking one session does not invalidate another admin session", () => {

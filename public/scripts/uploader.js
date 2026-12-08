@@ -1,3 +1,69 @@
+const CLIENT_MAX_IMAGE_DIM = 2400;
+const CLIENT_COMPRESS_MIN_BYTES = 1.5 * 1024 * 1024;
+
+/**
+ * @param {File} file
+ * @returns {Promise<File>}
+ */
+async function prepareUploadFile(file) {
+  if (
+      !file ||
+      typeof file.size !== "number" ||
+      file.size <= CLIENT_COMPRESS_MIN_BYTES ||
+      typeof createImageBitmap !== "function"
+  ) {
+    return file;
+  }
+  let bitmap = null;
+  try {
+    bitmap = await createImageBitmap(file, {imageOrientation: "from-image"});
+    const longest = Math.max(bitmap.width, bitmap.height);
+    if (longest <= CLIENT_MAX_IMAGE_DIM) {
+      return file;
+    }
+    const scale = CLIENT_MAX_IMAGE_DIM / longest;
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+
+    /** @type {Blob | null} */
+    let blob = null;
+    if (typeof OffscreenCanvas === "function") {
+      const canvas = new OffscreenCanvas(width, height);
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(bitmap, 0, 0, width, height);
+        blob = await canvas.convertToBlob({type: "image/jpeg", quality: 0.86});
+      }
+    } else if (
+        typeof document !== "undefined" &&
+        typeof document.createElement === "function"
+    ) {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext?.("2d");
+      if (ctx) {
+        ctx.drawImage(bitmap, 0, 0, width, height);
+        blob = await new Promise((resolve) =>
+            canvas.toBlob((res) => resolve(res), "image/jpeg", 0.86),
+        );
+      }
+    }
+    if (blob && blob.size > 0 && blob.size < file.size) {
+      const baseName = (file.name || "photo").replace(/\.[^.]+$/, "");
+      return new File([blob], `${baseName}.jpg`, {
+        type: "image/jpeg",
+        lastModified: file.lastModified || Date.now(),
+      });
+    }
+    return file;
+  } catch {
+    return file;
+  } finally {
+    bitmap?.close?.();
+  }
+}
+
 function emptyDraft() {
   return {
     title: "",
@@ -128,13 +194,16 @@ function uploaderMixin() {
           this.draft.description = this.dom.createDescription.value;
         }
 
+        const preparedFiles = await Promise.all(
+            this.photoPreviews.map((preview) => prepareUploadFile(preview.file)),
+        );
         const formData = new FormData();
         formData.append("title", this.draft.title);
         formData.append("category", this.draft.category);
         formData.append("location", this.draft.location);
         formData.append("description", this.draft.description);
-        for (const preview of this.photoPreviews) {
-          formData.append("photos", preview.file);
+        for (const prepared of preparedFiles) {
+          formData.append("photos", prepared);
         }
 
         await uploadFormData("/api/items", formData, this.token, (pct) => {
@@ -232,8 +301,11 @@ function uploaderMixin() {
       this.syncDetailAppendUi?.();
 
       try {
+        const preparedFiles = await Promise.all(
+            files.map((file) => prepareUploadFile(file)),
+        );
         const formData = new FormData();
-        for (const file of files) {
+        for (const file of preparedFiles) {
           formData.append("photos", file);
         }
 

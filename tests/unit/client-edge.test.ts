@@ -3,6 +3,7 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
 const PUBLIC_DIR = join(import.meta.dir, "..", "..", "public");
+const themeJs = readFileSync(join(PUBLIC_DIR, "scripts", "theme.js"), "utf8");
 const apiJs = readFileSync(join(PUBLIC_DIR, "scripts", "api.js"), "utf8");
 const carouselJs = readFileSync(join(PUBLIC_DIR, "scripts", "carousel.js"), "utf8");
 const uploaderJs = readFileSync(join(PUBLIC_DIR, "scripts", "uploader.js"), "utf8");
@@ -11,7 +12,7 @@ const detailJs = readFileSync(join(PUBLIC_DIR, "scripts", "detail.js"), "utf8");
 const appJs = readFileSync(join(PUBLIC_DIR, "scripts", "app.js"), "utf8");
 const galleryJs = readFileSync(join(PUBLIC_DIR, "scripts", "gallery.js"), "utf8");
 
-const clientScripts = [apiJs, carouselJs, uploaderJs, gridJs, detailJs, appJs].join("\n");
+const clientScripts = [themeJs, apiJs, carouselJs, uploaderJs, gridJs, detailJs, appJs].join("\n");
 
 function makeStorage() {
     const store = new Map<string, string>();
@@ -70,7 +71,9 @@ function makeStubEl(tag = "div") {
         setAttribute: (k: string, v: string) => {
             node.attrs[k] = v;
             if (k === "value") node.value = v;
+            if (k === "src") node.src = v;
         },
+        getAttribute: (k: string) => node.attrs[k] ?? null,
         removeAttribute: (k: string) => delete node.attrs[k],
         addEventListener: (type: string, fn: (evt: any) => void) => {
             const list = listeners.get(type) ?? [];
@@ -382,7 +385,7 @@ describe("client edge cases, helpers, error paths, and gallery controls", () => 
                                     description: "Gray",
                                     status: "Unclaimed",
                                     claimed_at: null,
-                                    images: ["1.jpg", "2.jpg"],
+                                    images: ["1.jpg", "2.jpg", "3.jpg"],
                                     created_at: "2026-12-02T00:00:00.000Z",
                                 },
                             ]
@@ -444,14 +447,20 @@ describe("client edge cases, helpers, error paths, and gallery controls", () => 
         expect(noImgCard.classList.contains("is-claimed")).toBe(true);
         expect(noImgCard.querySelector(".carousel-empty")).not.toBeNull();
         expect(multiCard.querySelector(".carousel-controls")).not.toBeNull();
+        const slideImgs = multiCard.querySelectorAll("img");
+        expect(slideImgs[0].src).toBe("/thumbs/1.jpg");
+        expect(slideImgs[1].src).toBe("/thumbs/2.jpg");
+        expect(slideImgs[2].src).toBe("");
+        expect(slideImgs[2].attrs["data-src"]).toBe("/thumbs/3.jpg");
 
-        // Card keyboard navigation cycles images on ArrowRight / ArrowLeft
+        // Card keyboard navigation cycles images on ArrowRight / ArrowLeft and hydrates deferred slides
         multiCard.dispatch("keydown", {
             key: "ArrowRight",
             preventDefault: () => {
             },
         });
         expect(vm.cardIndex(vm.items[1])).toBe(1);
+        expect(slideImgs[2].src).toBe("/thumbs/3.jpg");
         multiCard.dispatch("keydown", {
             key: "ArrowLeft",
             preventDefault: () => {
@@ -858,7 +867,7 @@ describe("client edge cases, helpers, error paths, and gallery controls", () => 
             "document",
             "localStorage",
             "fetch",
-            `${apiJs}; ${carouselJs}; ${galleryJs}; return galleryViewer;`,
+            `${themeJs}; ${apiJs}; ${carouselJs}; ${galleryJs}; return galleryViewer;`,
         );
         const makeViewer = () =>
             factory(mockWin, mockDoc, storage, async (url: string) => {

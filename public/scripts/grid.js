@@ -127,18 +127,20 @@ function gridMixin() {
 
       const carouselChildren = [];
       if (hasImages) {
-        const slides = item.images.map((img, idx) =>
-            createEl(
-                "div",
-                {className: "carousel-slide"},
-                createEl("img", {
-                  alt: `${item.title} — photo ${idx + 1} of ${item.images.length}`,
-                  decoding: "async",
-                  loading: idx === activeIdx ? "eager" : "lazy",
-                  src: `/thumbs/${img}`,
-                }),
-            ),
-        );
+        const slides = item.images.map((img, idx) => {
+          const thumbUrl = `/thumbs/${img}`;
+          const nearby = Math.abs(idx - activeIdx) <= 1;
+          return createEl(
+              "div",
+              {className: "carousel-slide"},
+              createEl("img", {
+                alt: `${item.title} — photo ${idx + 1} of ${item.images.length}`,
+                decoding: "async",
+                loading: idx === activeIdx ? "eager" : "lazy",
+                ...(nearby ? {src: thumbUrl} : {"data-src": thumbUrl}),
+              }),
+          );
+        });
         const track = createEl(
             "div",
             {className: "carousel-track"},
@@ -322,6 +324,11 @@ function gridMixin() {
         const imgs = track.querySelectorAll("img");
         imgs.forEach((img, i) => {
           if (Math.abs(i - idx) <= 1) {
+            const deferredSrc = img.getAttribute?.("data-src");
+            if (deferredSrc && !img.src) {
+              img.setAttribute("src", deferredSrc);
+              img.removeAttribute?.("data-src");
+            }
             img.loading = "eager";
           }
         });

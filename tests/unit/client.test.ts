@@ -16,8 +16,10 @@ const css = [
     modalsCss,
     galleryCss,
 ].join("\n");
+const themeJs = readFileSync(join(PUBLIC_DIR, "scripts", "theme.js"), "utf8");
 const appJs = readFileSync(join(PUBLIC_DIR, "scripts", "app.js"), "utf8");
 const clientScripts = [
+    themeJs,
     readFileSync(join(PUBLIC_DIR, "scripts", "api.js"), "utf8"),
     readFileSync(join(PUBLIC_DIR, "scripts", "carousel.js"), "utf8"),
     readFileSync(join(PUBLIC_DIR, "scripts", "uploader.js"), "utf8"),
@@ -174,12 +176,12 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         expect(galleryCss).toContain(".gallery-dots .dot:hover:not(.is-active)");
     });
 
-    test("app.js pre-paint bootstrap resolves light, dark, and system theme preferences", () => {
+    test("theme.js pre-paint bootstrap resolves light, dark, and system theme preferences", () => {
         const runTheme = (pref: string | null, prefersDark: boolean) => {
             const storage = createStorage();
             if (pref) storage.setItem("dd_theme", pref);
             const dataset: Record<string, string> = {};
-            const fn = new Function("localStorage", "window", "document", appJs);
+            const fn = new Function("localStorage", "window", "document", themeJs);
             fn(
                 storage,
                 {matchMedia: () => ({matches: prefersDark})},
@@ -1989,7 +1991,7 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             "document",
             "localStorage",
             "fetch",
-            `${apiJs}; ${carouselJs}; ${galleryJs}; return galleryViewer;`,
+            `${themeJs}; ${apiJs}; ${carouselJs}; ${galleryJs}; return galleryViewer;`,
         );
         const viewer = factory(mockWin, mockDoc, storage, async (url: string) => {
             if (url === "/api/config") {

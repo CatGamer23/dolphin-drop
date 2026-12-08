@@ -123,13 +123,18 @@ export function queryItems(params: QueryItemsParams = {}): QueryItemsResult {
         sort === "oldest"
             ? "ORDER BY items.created_at ASC"
             : sort === "most_photos"
-                ? "ORDER BY json_array_length(items.images_json) DESC, items.created_at DESC"
+                ? "ORDER BY items.image_count DESC, items.created_at DESC"
                 : "ORDER BY items.created_at DESC";
 
-    const countRow = db
-        .query(`SELECT COUNT(*) AS count ${fromClause} ${whereClause}`)
-        .get(...bindings) as { count: number } | null;
-    const total = countRow?.count ?? 0;
+    let total: number;
+    if (conditions.length === 0) {
+        total = getStats().totalItems;
+    } else {
+        const countRow = db
+            .query(`SELECT COUNT(*) AS count ${fromClause} ${whereClause}`)
+            .get(...bindings) as { count: number } | null;
+        total = countRow?.count ?? 0;
+    }
     const totalPages = Math.max(1, Math.ceil(total / limit));
     const page = Math.min(requestedPage, totalPages);
     const offset = (page - 1) * limit;
@@ -160,11 +165,32 @@ export interface ItemStats {
     categories: Record<string, number>;
 }
 
+const totalChangesStmt = db.query("SELECT total_changes() AS changes");
+const dataVersionStmt = db.query("PRAGMA data_version");
+let cachedStats: { changes: number; version: number; value: ItemStats } | null = null;
+
 export function getStats(): ItemStats {
+    const changesRow = totalChangesStmt.get() as { changes: number } | null;
+    const versionRow = dataVersionStmt.get() as { data_version: number } | null;
+    const changes = changesRow?.changes ?? 0;
+    const version = versionRow?.data_version ?? 0;
+
+    if (
+        cachedStats &&
+        cachedStats.changes === changes &&
+        cachedStats.version === version
+    ) {
+        return {
+            ...cachedStats.value,
+            categories: {...cachedStats.value.categories},
+        };
+    }
+
+    // noinspection SqlResolve
     const agg = db
         .query(
             `SELECT COUNT(*)                                                         AS totalItems,
-                    COALESCE(SUM(json_array_length(images_json)), 0)                 AS totalPhotos,
+                    COALESCE(SUM(image_count), 0)                                    AS totalPhotos,
                     COALESCE(SUM(CASE WHEN status = 'Claimed' THEN 1 ELSE 0 END), 0) AS claimedItems
              FROM items`,
         )
@@ -183,13 +209,15 @@ export function getStats(): ItemStats {
 
     const totalItems = agg?.totalItems ?? 0;
     const claimedItems = agg?.claimedItems ?? 0;
-    return {
+    const value: ItemStats = {
         totalItems,
         totalPhotos: agg?.totalPhotos ?? 0,
         claimedItems,
         unclaimedItems: Math.max(0, totalItems - claimedItems),
         categories,
     };
+    cachedStats = {changes, version, value};
+    return {...value, categories: {...categories}};
 }
 
 const imageRefStmt = db.query(`

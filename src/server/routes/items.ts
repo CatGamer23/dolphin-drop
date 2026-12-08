@@ -9,8 +9,15 @@ import {
     UPLOAD_CONCURRENCY,
 } from "../config";
 import type {ItemRecord, ItemStatus, SortOrder} from "../db/connection";
-import {deleteItemById, insertItem, type ItemUpdateFields, updateItemById, updateItemImages,} from "../db/mutations";
-import {getItemById, getStats, isImageReferenced, queryItems} from "../db/queries";
+import {
+    deleteItemAtomic,
+    insertItem,
+    type ItemUpdateFields,
+    removeItemPhotoAtomic,
+    updateItemById,
+    updateItemImages,
+} from "../db/mutations";
+import {getItemById, getStats, queryItems} from "../db/queries";
 import {jsonError} from "../http";
 import {deleteStoredImage, sanitizeImageName, saveCompressedImage,} from "../images";
 
@@ -294,15 +301,6 @@ export async function handleAddItemPhotos(
     }
 }
 
-async function deleteUnreferencedImages(names: string[]): Promise<void> {
-    const unique = Array.from(new Set(names));
-    await Promise.all(
-        unique.map((name) =>
-            isImageReferenced(name) ? Promise.resolve() : deleteStoredImage(name),
-        ),
-    );
-}
-
 export async function handleDeleteItemPhoto(
     req: Request,
     id: string,
@@ -321,8 +319,8 @@ export async function handleDeleteItemPhoto(
     }
 
     const updatedImages = existing.images.filter((img) => img !== safeName);
-    updateItemImages(existing.id, updatedImages);
-    await deleteUnreferencedImages([safeName]);
+    const unreferenced = removeItemPhotoAtomic(existing.id, updatedImages, safeName);
+    await Promise.all(unreferenced.map((name) => deleteStoredImage(name)));
     return Response.json({...existing, images: updatedImages});
 }
 
@@ -358,7 +356,7 @@ export async function handleDeleteItem(
         );
     }
 
-    deleteItemById(id);
-    await deleteUnreferencedImages(existing.images);
+    const unreferenced = deleteItemAtomic(id, existing.images);
+    await Promise.all(unreferenced.map((name) => deleteStoredImage(name)));
     return new Response(null, {status: 204});
 }

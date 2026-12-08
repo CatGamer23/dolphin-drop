@@ -222,6 +222,7 @@ dolphin-drop/
 │   │   ├── modals.css                 # Detail inspection modal, uploader dropzone, forms
 │   │   └── gallery.css                # Fullscreen photo gallery viewer styles
 │   └── scripts/
+│       ├── theme.js                   # Pre-paint light/dark/system theme bootstrap
 │       ├── api.js                     # Fetch/upload helpers, constants, formatters, DOM utils
 │       ├── carousel.js                # Card & modal carousels, touch swipe, transitions
 │       ├── uploader.js                # Multi-photo queue, upload & listing mutations

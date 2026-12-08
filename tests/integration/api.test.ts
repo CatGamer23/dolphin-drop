@@ -43,6 +43,7 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
             "/styles/cards.css",
             "/styles/modals.css",
             "/styles/gallery.css",
+            "/scripts/theme.js",
             "/scripts/api.js",
             "/scripts/carousel.js",
             "/scripts/uploader.js",
@@ -870,5 +871,22 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
             if (prevDelay === undefined) delete process.env.CLAIM_DELETE_DELAY_HOURS;
             else process.env.CLAIM_DELETE_DELAY_HOURS = prevDelay;
         }
+    });
+
+    test("supports ETag 304 conditional requests and gzip compression on static assets", async () => {
+        const first = await fetch(`${baseUrl}/scripts/app.js`, {
+            headers: {"Accept-Encoding": "gzip"},
+        });
+        expect(first.status).toBe(200);
+        const etag = first.headers.get("etag");
+        expect(etag).toBeString();
+        expect(first.headers.get("content-encoding")).toBe("gzip");
+
+        const notModified = await fetch(`${baseUrl}/scripts/app.js`, {
+            headers: {"If-None-Match": etag!},
+        });
+        expect(notModified.status).toBe(304);
+        expect(notModified.headers.get("etag")).toBe(etag);
+        expect(notModified.headers.get("x-content-type-options")).toBe("nosniff");
     });
 });

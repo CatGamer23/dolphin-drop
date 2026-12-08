@@ -1,16 +1,3 @@
-function resolveTheme(pref) {
-  const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  return pref === "system" ? (dark ? "dark" : "light") : pref;
-}
-
-function applyTheme(pref) {
-  document.documentElement.dataset.theme = resolveTheme(pref);
-  document.documentElement.dataset.themePref = pref;
-}
-
-// Apply stored theme before CSS paints to prevent light/dark flash
-applyTheme(localStorage.getItem("dd_theme") ?? "system");
-
 function dolphinDrop() {
   return {
     ...carouselMixin(),
@@ -102,10 +89,14 @@ function dolphinDrop() {
         }
       });
 
-      await Promise.all([this.fetchConfig(), this.validateSession()]);
-      await Promise.all([this.fetchItems(true), this.fetchStats()]);
       this.setupInfiniteScroll();
-      await this.openDeepLinkedItem();
+      await Promise.all([
+        this.fetchConfig(),
+        this.validateSession(),
+        this.fetchItems(true),
+        this.fetchStats(),
+        this.openDeepLinkedItem(),
+      ]);
     },
 
     async fetchConfig() {
@@ -142,6 +133,7 @@ function dolphinDrop() {
           this.dom.maxUploadMbLabel.textContent = String(this.maxUploadMb);
         }
       }
+      const prevPageSize = this.pageSize;
       if (typeof cfg.pageSize === "number" && cfg.pageSize > 0) {
         this.pageSize = cfg.pageSize;
       }
@@ -171,6 +163,9 @@ function dolphinDrop() {
       if (this.modalOpen && this.selectedItem) {
         this.syncDetailAppendUi();
         this.syncDetailAdminUi();
+      }
+      if (this.hasLoadedOnce && prevPageSize !== this.pageSize) {
+        void this.fetchItems(true);
       }
     },
 

@@ -1,13 +1,24 @@
 import {mkdirSync} from "node:fs";
 import {unlink} from "node:fs/promises";
+import {cpus} from "node:os";
 import {resolve, sep} from "node:path";
 import sharp from "sharp";
-import {MAX_UPLOAD_BYTES, START_MAX_DIM, TARGET_MAX_BYTES, THUMB_DIR, THUMB_MAX_DIM, UPLOAD_DIR,} from "./config";
+import {
+    MAX_UPLOAD_BYTES,
+    START_MAX_DIM,
+    TARGET_MAX_BYTES,
+    THUMB_DIR,
+    THUMB_MAX_DIM,
+    UPLOAD_CONCURRENCY,
+    UPLOAD_DIR,
+} from "./config";
 
 export {THUMB_DIR, UPLOAD_DIR};
 
 mkdirSync(UPLOAD_DIR, {recursive: true});
 mkdirSync(THUMB_DIR, {recursive: true});
+
+sharp.concurrency(Math.max(1, Math.floor(cpus().length / UPLOAD_CONCURRENCY)));
 
 const MAX_INPUT_PIXELS = 64_000_000;
 const SAFE_JPG_NAME = /^[a-zA-Z0-9_-]{1,128}\.jpg$/;
@@ -103,6 +114,26 @@ function renderJpeg(
         .toBuffer();
 }
 
+function encodeRawToJpeg(
+    data: Buffer,
+    info: { width: number; height: number; channels: 1 | 2 | 3 | 4 },
+    maxDim: number,
+    quality: number,
+): Promise<Buffer> {
+    let pipeline = sharp(data, {
+        raw: {width: info.width, height: info.height, channels: info.channels},
+    });
+    if (info.width > maxDim || info.height > maxDim) {
+        pipeline = pipeline.resize({
+            width: maxDim,
+            height: maxDim,
+            fit: "inside",
+            withoutEnlargement: true,
+        });
+    }
+    return pipeline.jpeg({quality, mozjpeg: true}).toBuffer();
+}
+
 export async function saveImageBuffer(
     rawBytes: Uint8Array,
     filename = `${crypto.randomUUID()}.jpg`,
@@ -116,9 +147,33 @@ export async function saveImageBuffer(
         throw new Error("Invalid output image filename");
     }
 
+    // Decode, EXIF-rotate, and clamp to START_MAX_DIM once so quality/size retries avoid re-decoding rawBytes
+    const normalized = await sharp(rawBytes, {limitInputPixels: MAX_INPUT_PIXELS})
+        .rotate()
+        .resize({
+            width: START_MAX_DIM,
+            height: START_MAX_DIM,
+            fit: "inside",
+            withoutEnlargement: true,
+        })
+        .toColorspace("srgb")
+        .removeAlpha()
+        .raw()
+        .toBuffer({resolveWithObject: true});
+
+    const rawInfo = {
+        width: normalized.info.width,
+        height: normalized.info.height,
+        channels: normalized.info.channels,
+    };
+
     let maxDim = START_MAX_DIM;
     let quality = 82;
-    let outputBuffer = await renderJpeg(rawBytes, maxDim, quality);
+    const [initialOutput, thumbBuffer] = await Promise.all([
+        encodeRawToJpeg(normalized.data, rawInfo, maxDim, quality),
+        encodeRawToJpeg(normalized.data, rawInfo, THUMB_MAX_DIM, 78),
+    ]);
+    let outputBuffer = initialOutput;
 
     // Downscale and reduce JPEG quality until under TARGET_MAX_BYTES (default 12 MB)
     for (
@@ -131,10 +186,8 @@ export async function saveImageBuffer(
         } else {
             maxDim = Math.max(800, Math.round(maxDim * 0.8));
         }
-        outputBuffer = await renderJpeg(rawBytes, maxDim, quality);
+        outputBuffer = await encodeRawToJpeg(normalized.data, rawInfo, maxDim, quality);
     }
-
-    const thumbBuffer = await renderJpeg(outputBuffer, THUMB_MAX_DIM, 78, false);
 
     await Promise.all([
         Bun.write(paths.uploadPath, outputBuffer),

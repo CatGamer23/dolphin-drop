@@ -25,6 +25,8 @@
     box-shadow 0.16s ease;
     display: flex;
     flex-direction: column;
+    content-visibility: auto;
+    contain-intrinsic-size: 280px 360px;
 }
 
 .card-exiting {

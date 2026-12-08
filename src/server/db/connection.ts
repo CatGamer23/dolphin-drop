@@ -70,6 +70,7 @@ db.run(`
         status      TEXT NOT NULL DEFAULT 'Unclaimed',
         claimed_at  TEXT,
         images_json TEXT NOT NULL DEFAULT '[]',
+        image_count INTEGER NOT NULL DEFAULT 0,
         created_at  TEXT NOT NULL
     )
 `);
@@ -80,6 +81,11 @@ const itemCols = db.query("PRAGMA table_info(items)").all() as Array<{
 if (!itemCols.some((c) => c.name === "claimed_at")) {
     db.run("ALTER TABLE items ADD COLUMN claimed_at TEXT");
 }
+if (!itemCols.some((c) => c.name === "image_count")) {
+    db.run("ALTER TABLE items ADD COLUMN image_count INTEGER NOT NULL DEFAULT 0");
+    // noinspection SqlResolve,SqlWithoutWhere
+    db.run("UPDATE items SET image_count = json_array_length(images_json)");
+}
 
 db.run(
     "CREATE INDEX IF NOT EXISTS idx_items_created_at ON items(created_at DESC)",
@@ -89,6 +95,25 @@ db.run(
 );
 db.run(
     "CREATE INDEX IF NOT EXISTS idx_items_status_created ON items(status, created_at DESC)",
+);
+db.run(
+    "CREATE INDEX IF NOT EXISTS idx_items_category_status_created ON items(category, status, created_at DESC)",
+);
+// noinspection SqlResolve
+db.run(
+    "CREATE INDEX IF NOT EXISTS idx_items_image_count_created ON items(image_count DESC, created_at DESC)",
+);
+
+db.run(`
+    CREATE TABLE IF NOT EXISTS sessions
+    (
+        digest     TEXT PRIMARY KEY,
+        expires_at INTEGER NOT NULL
+    )
+`);
+// noinspection SqlResolve
+db.run(
+    "CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at)",
 );
 
 const ftsExists = db
@@ -135,3 +160,13 @@ if (!ftsExists) {
     // noinspection SqlResolve
     db.run("INSERT INTO items_fts(items_fts) VALUES('rebuild')");
 }
+
+export function optimizeDatabase(): void {
+    try {
+        db.run("PRAGMA optimize");
+    } catch {
+        // Ignore if database is already closed during shutdown
+    }
+}
+
+process.on("exit", optimizeDatabase);

@@ -1,6 +1,11 @@
 import {resolveClientIp} from "./auth";
 import {MAX_FILES_PER_ITEM, MAX_UPLOAD_BYTES, PORT, UPLOAD_DIR,} from "./config";
-import {serveJpegFile, servePublicAsset, withSecurityHeaders,} from "./http";
+import {
+    maybeCompressResponse,
+    serveJpegFile,
+    servePublicAsset,
+    withSecurityHeaders,
+} from "./http";
 import {ensureThumbnail, resolveSafeStoragePath} from "./images";
 import {handleLogin, handleLogout, handleSession} from "./routes/auth";
 import {
@@ -20,7 +25,7 @@ async function routeGet(
     pathname: string,
     url: URL,
 ): Promise<Response> {
-    const staticAsset = await servePublicAsset(pathname);
+    const staticAsset = await servePublicAsset(pathname, req);
     if (staticAsset) return staticAsset;
 
     if (pathname.startsWith("/thumbs/")) {
@@ -122,7 +127,7 @@ export function startServer(port: number = PORT): Bun.Server<undefined> {
         maxRequestBodySize: MAX_UPLOAD_BYTES * MAX_FILES_PER_ITEM + 2 * 1024 * 1024,
         async fetch(req, server) {
             const response = await routeRequest(req, server);
-            return withSecurityHeaders(response);
+            return withSecurityHeaders(await maybeCompressResponse(req, response));
         },
         error() {
             return withSecurityHeaders(

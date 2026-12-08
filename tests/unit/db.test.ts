@@ -248,5 +248,27 @@ describe("database CRUD, FTS5 trigram search, pagination, and performance", () =
         );
         expect(getItemById("corrupt-json-1")?.images).toEqual([]);
         expect(getItemById("mixed-json-1")?.images).toEqual(["ok.jpg", "also-ok.jpg"]);
+
+        // Stats cache invalidates even on direct SQL writes and image_count stays in sync
+        const beforeDirectDelete = getStats();
+        expect(beforeDirectDelete.totalItems).toBe(2);
+        clearItemsTable();
+        const afterDirectDelete = getStats();
+        expect(afterDirectDelete.totalItems).toBe(0);
+
+        insertItem({
+            id: "count-sync-1",
+            title: "Sync Check",
+            category: "Other",
+            location: "Hall",
+            description: "Testing image_count",
+            status: "Unclaimed",
+            claimed_at: null,
+            images: ["1.jpg", "2.jpg"],
+            created_at: "2026-12-01T00:00:00.000Z",
+        });
+        expect(getStats().totalPhotos).toBe(2);
+        updateItemImages("count-sync-1", ["1.jpg", "2.jpg", "3.jpg"]);
+        expect(getStats().totalPhotos).toBe(3);
     });
 });

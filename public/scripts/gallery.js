@@ -1,15 +1,3 @@
-function resolveGalleryTheme(pref) {
-  const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  return pref === "system" ? (dark ? "dark" : "light") : pref;
-}
-
-function applyGalleryTheme(pref) {
-  document.documentElement.dataset.theme = resolveGalleryTheme(pref);
-  document.documentElement.dataset.themePref = pref;
-}
-
-applyGalleryTheme(localStorage.getItem("dd_theme") ?? "system");
-
 function galleryViewer() {
   return {
     baseTitle: "Dolphin Drop",
@@ -35,7 +23,7 @@ function galleryViewer() {
       const media = window.matchMedia("(prefers-color-scheme: dark)");
       media.addEventListener("change", () => {
         const pref = localStorage.getItem("dd_theme") ?? "system";
-        if (pref === "system") applyGalleryTheme("system");
+        if (pref === "system") applyTheme("system");
       });
 
       this.bindEvents();

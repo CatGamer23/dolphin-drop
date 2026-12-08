@@ -1,6 +1,7 @@
 import {createHash, randomBytes, timingSafeEqual} from "node:crypto";
 import {isIP} from "node:net";
 import {getTrustProxy, LOGIN_RATE_WINDOW_MINUTES, MAX_LOGIN_FAILURES, MAX_SESSIONS, SESSION_TTL_HOURS,} from "./config";
+import {db} from "./db/connection";
 
 const SESSION_TTL_MS = SESSION_TTL_HOURS * 60 * 60 * 1000;
 const RATE_WINDOW_MS = LOGIN_RATE_WINDOW_MINUTES * 60 * 1000;
@@ -34,10 +35,33 @@ export function resolveClientIp(req: Request, rawPeerIp?: string | null): string
     return peerIp;
 }
 
-// Map of SHA-256 token digest -> expiration timestamp
+// Map of SHA-256 token digest -> expiration timestamp (backed by SQLite `sessions`)
 const activeSessions = new Map<string, number>();
 // Map of client IP -> { count, resetAt }
 const loginFailures = new Map<string, { count: number; resetAt: number }>();
+
+// noinspection SqlResolve
+const insertSessionStmt = db.prepare(
+    "INSERT OR REPLACE INTO sessions (digest, expires_at) VALUES (?, ?)",
+);
+// noinspection SqlResolve
+const deleteSessionStmt = db.prepare("DELETE FROM sessions WHERE digest = ?");
+// noinspection SqlResolve
+const pruneSessionsStmt = db.prepare(
+    "DELETE FROM sessions WHERE expires_at <= ?",
+);
+
+{
+    const now = Date.now();
+    pruneSessionsStmt.run(now);
+    // noinspection SqlResolve
+    const rows = db
+        .query("SELECT digest, expires_at FROM sessions WHERE expires_at > ? ORDER BY expires_at")
+        .all(now) as Array<{ digest: string; expires_at: number }>;
+    for (const row of rows) {
+        activeSessions.set(row.digest, row.expires_at);
+    }
+}
 
 function getConfiguredPassword(): string {
     return (process.env.ADMIN_PASSWORD ?? "").trim();
@@ -115,14 +139,21 @@ export function verifyAdminLogin(password: unknown): string | null {
 
     const now = Date.now();
     pruneExpired(activeSessions, now);
+    pruneSessionsStmt.run(now);
 
     if (activeSessions.size >= MAX_SESSIONS) {
         const oldestKey = activeSessions.keys().next().value;
-        if (oldestKey) activeSessions.delete(oldestKey);
+        if (oldestKey) {
+            activeSessions.delete(oldestKey);
+            deleteSessionStmt.run(oldestKey);
+        }
     }
 
     const token = randomBytes(32).toString("base64url");
-    activeSessions.set(sha256Hex(token), now + SESSION_TTL_MS);
+    const digest = sha256Hex(token);
+    const expiresAt = now + SESSION_TTL_MS;
+    activeSessions.set(digest, expiresAt);
+    insertSessionStmt.run(digest, expiresAt);
     return token;
 }
 
@@ -143,6 +174,7 @@ export function isAdminRequest(req: Request): boolean {
 
     if (expiresAt <= Date.now()) {
         activeSessions.delete(digest);
+        deleteSessionStmt.run(digest);
         return false;
     }
     return true;
@@ -151,5 +183,7 @@ export function isAdminRequest(req: Request): boolean {
 export function revokeAdminSession(req: Request): void {
     const token = extractBearerToken(req);
     if (!token) return;
-    activeSessions.delete(sha256Hex(token));
+    const digest = sha256Hex(token);
+    activeSessions.delete(digest);
+    deleteSessionStmt.run(digest);
 }

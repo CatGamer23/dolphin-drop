@@ -108,12 +108,14 @@
                 </svg>
                 <label class="sr-only" for="search-input">Search listings</label>
                 <input
+                        aria-keyshortcuts="/"
                         class="search-input"
                         id="search-input"
                         maxlength="120"
                         placeholder="Search items, locations, or notes..."
                         type="search"
                 />
+                <kbd aria-hidden="true" class="search-kbd" id="search-kbd" title="Press / to search">/</kbd>
                 <button
                         aria-label="Clear search"
                         class="search-clear"
@@ -247,8 +249,8 @@
 </main>
 
 <!-- Near-fullscreen inspection overlay -->
-<div class="overlay" hidden id="detail-overlay">
-    <div class="sheet sheet-lg" id="detail-sheet">
+<div aria-labelledby="detail-title" aria-modal="true" class="overlay" hidden id="detail-overlay" role="dialog">
+    <div class="sheet sheet-lg" id="detail-sheet" tabindex="-1">
         <div class="sheet-header">
             <div class="sheet-header-meta">
                 <span class="badge" id="detail-category"></span>
@@ -296,20 +298,21 @@
 
         <div class="admin-append-photos" hidden id="detail-append-wrap">
             <label class="append-label">
-                <span>
-                    + Add more photos (<span id="detail-slots-left"></span> slots left)
-                </span>
                 <input
                         accept="image/jpeg,image/png,image/webp"
+                        class="sr-only"
                         id="detail-append-input"
                         multiple
                         type="file"
                 />
+                <span class="btn-neutral append-trigger">
+                    + Add more photos (<span id="detail-slots-left"></span> slots left)
+                </span>
             </label>
             <span class="muted-small" hidden id="detail-append-status">Uploading &amp; compressing...</span>
         </div>
 
-        <p class="error-text" hidden id="detail-error"></p>
+        <p aria-live="polite" class="error-text" hidden id="detail-error" role="alert"></p>
 
         <div class="sheet-footer">
             <a
@@ -329,10 +332,10 @@
 </div>
 
 <!-- Admin login overlay -->
-<div class="overlay" hidden id="login-overlay">
-    <div class="sheet sheet-sm">
+<div aria-labelledby="login-title" aria-modal="true" class="overlay" hidden id="login-overlay" role="dialog">
+    <div class="sheet sheet-sm" id="login-sheet" tabindex="-1">
         <div class="sheet-header">
-            <h2 class="sheet-title">Admin Login</h2>
+            <h2 class="sheet-title" id="login-title">Admin Login</h2>
             <button class="btn-neutral" id="login-close-btn" type="button">
                 Close
             </button>
@@ -342,7 +345,7 @@
                 <label for="pass">Password</label>
                 <input autocomplete="current-password" id="pass" required type="password"/>
             </div>
-            <p class="error-text" hidden id="login-error"></p>
+            <p aria-live="polite" class="error-text" hidden id="login-error" role="alert"></p>
             <div class="sheet-footer">
                 <button class="btn-neutral" id="login-cancel-btn" type="button">
                     Cancel
@@ -354,10 +357,10 @@
 </div>
 
 <!-- Create listing overlay -->
-<div class="overlay" hidden id="create-overlay">
-    <div class="sheet sheet-md">
+<div aria-labelledby="create-title" aria-modal="true" class="overlay" hidden id="create-overlay" role="dialog">
+    <div class="sheet sheet-md" id="create-sheet" tabindex="-1">
         <div class="sheet-header">
-            <h2 class="sheet-title">New Listing</h2>
+            <h2 class="sheet-title" id="create-title">New Listing</h2>
             <button class="btn-neutral" id="create-close-btn" type="button">
                 Close
             </button>
@@ -439,7 +442,7 @@
                 <span class="progress-label" id="upload-progress-label"></span>
             </div>
 
-            <p class="error-text" hidden id="create-error"></p>
+            <p aria-live="polite" class="error-text" hidden id="create-error" role="alert"></p>
             <div class="sheet-footer">
                 <button class="btn-neutral" id="create-cancel-btn" type="button">
                     Cancel

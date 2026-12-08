@@ -58,10 +58,16 @@ function dolphinDrop() {
     modalOpen: false,
     modalCloseTimer: null,
     lastCardEl: null,
+    detailReturnFocusEl: null,
     showLogin: false,
+    loginCloseTimer: null,
+    loginReturnFocusEl: null,
     showCreate: false,
+    createCloseTimer: null,
+    createReturnFocusEl: null,
     password: "",
     errorMsg: "",
+    fetchError: "",
     token: sessionStorage.getItem("dd_token") ?? "",
 
     /** @type {Record<string, any> | null} */
@@ -84,6 +90,7 @@ function dolphinDrop() {
       this.syncThemeUi(false);
       this.syncAuthUi(false);
       this.syncOverlayVisibility();
+      document.fonts?.ready?.then(() => this.syncThemeUi(false));
 
       const media = window.matchMedia("(prefers-color-scheme: dark)");
       media.addEventListener("change", () => {
@@ -156,6 +163,7 @@ function dolphinDrop() {
         detailDeleteBtn: byId("detail-delete-btn"),
 
         loginOverlay: byId("login-overlay"),
+        loginSheet: byId("login-sheet"),
         loginCloseBtn: byId("login-close-btn"),
         loginCancelBtn: byId("login-cancel-btn"),
         loginForm: byId("login-form"),
@@ -163,6 +171,7 @@ function dolphinDrop() {
         loginError: byId("login-error"),
 
         createOverlay: byId("create-overlay"),
+        createSheet: byId("create-sheet"),
         createCloseBtn: byId("create-close-btn"),
         createCancelBtn: byId("create-cancel-btn"),
         createForm: byId("create-form"),
@@ -213,11 +222,18 @@ function dolphinDrop() {
         d.searchClearBtn.hidden = this.search.length === 0;
         this.onFilterChange();
       });
+      d.searchInput.addEventListener("keydown", (evt) => {
+        if (evt.key === "Escape") {
+          evt.preventDefault();
+          if (this.search.length > 0) {
+            this.clearSearch(true);
+          } else {
+            d.searchInput.blur();
+          }
+        }
+      });
       d.searchClearBtn.addEventListener("click", () => {
-        this.search = "";
-        d.searchInput.value = "";
-        d.searchClearBtn.hidden = true;
-        this.onFilterChange();
+        this.clearSearch(true);
       });
       d.categoryFilter.addEventListener("change", () => {
         this.category = d.categoryFilter.value;
@@ -265,19 +281,10 @@ function dolphinDrop() {
       });
 
       d.loginOverlay.addEventListener("click", (evt) => {
-        if (evt.target === d.loginOverlay) {
-          this.showLogin = false;
-          this.syncOverlayVisibility();
-        }
+        if (evt.target === d.loginOverlay) this.closeLoginModal();
       });
-      d.loginCloseBtn.addEventListener("click", () => {
-        this.showLogin = false;
-        this.syncOverlayVisibility();
-      });
-      d.loginCancelBtn.addEventListener("click", () => {
-        this.showLogin = false;
-        this.syncOverlayVisibility();
-      });
+      d.loginCloseBtn.addEventListener("click", () => this.closeLoginModal());
+      d.loginCancelBtn.addEventListener("click", () => this.closeLoginModal());
       d.loginForm.addEventListener("submit", (evt) => {
         evt.preventDefault();
         this.password = d.loginPass.value;
@@ -301,6 +308,7 @@ function dolphinDrop() {
       });
       d.dropzone.addEventListener("dragleave", (evt) => {
         evt.preventDefault();
+        if (evt.relatedTarget && d.dropzone.contains(evt.relatedTarget)) return;
         this.setDragging(false);
       });
       d.dropzone.addEventListener("drop", (evt) => {
@@ -572,9 +580,49 @@ function dolphinDrop() {
 
     syncOverlayVisibility() {
       if (!this.dom) return;
-      this.dom.detailOverlay.hidden = !this.modalOpen;
-      this.dom.loginOverlay.hidden = !this.showLogin;
-      this.dom.createOverlay.hidden = !this.showCreate;
+      if (this.dom.detailOverlay) this.dom.detailOverlay.hidden = !this.modalOpen;
+      if (this.dom.loginOverlay) this.dom.loginOverlay.hidden = !this.showLogin;
+      if (this.dom.createOverlay) this.dom.createOverlay.hidden = !this.showCreate;
+      document.body?.classList?.toggle?.(
+          "modal-open",
+          Boolean(this.modalOpen || this.showLogin || this.showCreate),
+      );
+    },
+
+    focusElement(el, select = false) {
+      if (!el || typeof el.focus !== "function") return;
+      if ("isConnected" in el && el.isConnected === false) return;
+      if (el.hidden || el.disabled) return;
+      el.focus({preventScroll: true});
+      if (select && typeof el.select === "function") {
+        el.select();
+      }
+    },
+
+    trapFocus(event, container) {
+      if (!container?.querySelectorAll) return;
+      const focusables = Array.from(
+          container.querySelectorAll(
+              'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+      ).filter((el) => !el.hidden && !el.closest?.("[hidden]"));
+      if (focusables.length === 0) {
+        event.preventDefault?.();
+        this.focusElement(container);
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || active === container || !container.contains?.(active)) {
+          event.preventDefault?.();
+          this.focusElement(last);
+        }
+      } else if (active === last || !container.contains?.(active)) {
+        event.preventDefault?.();
+        this.focusElement(first);
+      }
     },
 
     setError(scope, message) {
@@ -640,7 +688,19 @@ function dolphinDrop() {
 
       d.skeletonGrid.hidden = !isInitialLoad;
       d.emptyState.hidden = !isEmpty;
-      d.emptyClearBtn.hidden = !(this.search || this.category);
+      const emptyTitle = d.emptyState.querySelector?.("h2");
+      const emptyBody = d.emptyState.querySelector?.("p");
+      if (emptyTitle && emptyBody) {
+        if (this.fetchError) {
+          emptyTitle.textContent = "Could not load listings";
+          emptyBody.textContent = this.fetchError;
+        } else {
+          emptyTitle.textContent = "No matching listings";
+          emptyBody.textContent =
+              "Try a different keyword, clear the category filter, or check back later.";
+        }
+      }
+      d.emptyClearBtn.hidden = Boolean(this.fetchError) || !(this.search || this.category);
       d.itemsGrid.hidden = this.items.length === 0;
 
       d.loadingLabel.hidden = !isInitialLoad;
@@ -806,10 +866,33 @@ function dolphinDrop() {
           ),
       );
 
-      const card = createEl("article", {className: "card"}, carousel, body);
+      const card = createEl(
+          "article",
+          {
+            "aria-label": `${item.title} — ${item.category}, found near ${item.location}`,
+            className: "card",
+            role: "button",
+            tabindex: "0",
+          },
+          carousel,
+          body,
+      );
       card.addEventListener("click", (evt) => {
         if (Date.now() < this.suppressCardClickUntil) return;
         this.openItem(item, evt);
+      });
+      card.addEventListener("keydown", (evt) => {
+        if (evt.target?.closest?.("button")) return;
+        if (evt.key === "Enter" || evt.key === " ") {
+          evt.preventDefault();
+          this.openItem(item, evt);
+        } else if (evt.key === "ArrowLeft" && item.images.length > 1) {
+          evt.preventDefault();
+          this.prevCardImage(item);
+        } else if (evt.key === "ArrowRight" && item.images.length > 1) {
+          evt.preventDefault();
+          this.nextCardImage(item);
+        }
       });
       return card;
     },
@@ -1069,6 +1152,7 @@ function dolphinDrop() {
         this.fetchController = new AbortController();
         this.loading = true;
         this.page = 1;
+        this.fetchError = "";
         clearTimeout(this.searchingUiTimer);
         if (this.hasLoadedOnce) {
           this.searchingUiTimer = setTimeout(() => {
@@ -1107,6 +1191,7 @@ function dolphinDrop() {
         this.totalItems = data.total;
         this.hasMore = data.hasMore;
         this.queryMs = data.queryMs;
+        this.fetchError = "";
         this.loading = false;
         this.loadingMore = false;
         this.hasLoadedOnce = true;
@@ -1115,7 +1200,8 @@ function dolphinDrop() {
         if (err?.name === "AbortError") {
           aborted = true;
         } else {
-          this.errorMsg = err?.message ?? "Failed to load listings";
+          this.fetchError = err?.message ?? "Failed to load listings";
+          this.errorMsg = this.fetchError;
         }
       } finally {
         if (!aborted) {
@@ -1140,6 +1226,16 @@ function dolphinDrop() {
       this.searchTimer = setTimeout(() => {
         void this.fetchItems(true);
       }, 180);
+    },
+
+    clearSearch(keepFocus = false) {
+      this.search = "";
+      if (this.dom?.searchInput) this.dom.searchInput.value = "";
+      if (this.dom?.searchClearBtn) this.dom.searchClearBtn.hidden = true;
+      this.onFilterChange();
+      if (keepFocus) {
+        this.focusElement(this.dom?.searchInput);
+      }
     },
 
     resetFilters() {
@@ -1173,6 +1269,7 @@ function dolphinDrop() {
       d.detailCarousel.hidden = !hasImages;
       d.detailPrevBtn.hidden = !multi;
       d.detailNextBtn.hidden = !multi;
+      d.detailCounter.hidden = !multi;
       d.detailThumbs.hidden = !multi;
 
       d.detailTrack.replaceChildren();
@@ -1249,6 +1346,7 @@ function dolphinDrop() {
         });
       }
 
+      d.detailCounter.hidden = imgs.length <= 1;
       d.detailCounter.textContent = `Photo ${this.modalIndex + 1} of ${imgs.length}`;
 
       d.detailFullLink.hidden = !active;
@@ -1358,7 +1456,10 @@ function dolphinDrop() {
       clearTimeout(this.modalCloseTimer);
       this.setError("detail", "");
       this.lastCardEl = event?.currentTarget ?? null;
+      this.detailReturnFocusEl =
+          this.lastCardEl ?? document.activeElement ?? null;
       const cardRect = this.lastCardEl?.getBoundingClientRect?.() ?? null;
+      this.dom?.detailOverlay?.getAnimations?.().forEach((anim) => anim.cancel());
       this.selectedItem = item;
       this.modalIndex = this.cardIndex(item);
       this.modalOpen = true;
@@ -1371,6 +1472,7 @@ function dolphinDrop() {
             this.dom?.detailSheet ??
             this.$refs.detailSheet ??
             document.querySelector(".sheet-lg");
+        this.focusElement(sheet);
         animateDetailSheet(sheet, cardRect, true);
       });
     },
@@ -1385,7 +1487,9 @@ function dolphinDrop() {
           this.$refs.detailSheet ??
           document.querySelector(".sheet-lg");
       const cardRect = this.lastCardEl?.getBoundingClientRect?.() ?? null;
+      const returnTarget = this.detailReturnFocusEl ?? this.lastCardEl;
       animateDetailSheet(sheet, cardRect, false);
+      animateOverlayFade(this.dom?.detailOverlay, false, 200);
 
       this.modalOpen = false;
       this.modalCloseTimer = setTimeout(() => {
@@ -1393,32 +1497,128 @@ function dolphinDrop() {
           this.syncOverlayVisibility();
           this.selectedItem = null;
           this.lastCardEl = null;
+          this.detailReturnFocusEl = null;
+          this.focusElement(returnTarget);
         }
       }, 220);
     },
 
+    closeDialogAnimated(overlay, sheet, timerProp, returnTarget) {
+      clearTimeout(this[timerProp]);
+      if (!overlay?.animate || prefersReducedMotion()) {
+        this.syncOverlayVisibility();
+        this.focusElement(returnTarget);
+        return;
+      }
+      animateOverlayFade(overlay, false, 170);
+      sheet?.getAnimations?.().forEach((anim) => anim.cancel());
+      sheet?.animate?.(
+          [
+            {opacity: 1, transform: "scale(1)"},
+            {opacity: 0, transform: "scale(0.95)"},
+          ],
+          {
+            duration: 170,
+            easing: "cubic-bezier(0.4, 0, 1, 1)",
+            fill: "forwards",
+          },
+      );
+      this[timerProp] = setTimeout(() => {
+        this.syncOverlayVisibility();
+        this.focusElement(returnTarget);
+      }, 170);
+    },
+
     handleKeydown(event) {
       if (this.selectedItem && this.modalOpen) {
+        const sheet =
+            this.dom?.detailSheet ??
+            this.$refs.detailSheet ??
+            document.querySelector(".sheet-lg");
+        if (event.key === "Tab") {
+          this.trapFocus(event, sheet);
+          return;
+        }
         if (event.key === "Escape") {
           event.preventDefault?.();
           this.closeItem();
-        } else if (event.key === "ArrowLeft") {
+        } else if (
+            event.key === "ArrowLeft" &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey
+        ) {
           this.prevModalImage();
-        } else if (event.key === "ArrowRight") {
+        } else if (
+            event.key === "ArrowRight" &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey
+        ) {
           this.nextModalImage();
+        } else if (
+            event.key === "Home" &&
+            (this.selectedItem.images?.length ?? 0) > 1
+        ) {
+          event.preventDefault?.();
+          this.setModalImage(0);
+        } else if (
+            event.key === "End" &&
+            (this.selectedItem.images?.length ?? 0) > 1
+        ) {
+          event.preventDefault?.();
+          this.setModalImage(this.selectedItem.images.length - 1);
         }
         return;
       }
-      if (event.key === "Escape") {
-        if (this.showCreate && !this.isSubmitting) {
+
+      if (this.showCreate) {
+        if (event.key === "Tab") {
+          const sheet =
+              this.dom?.createSheet ?? document.getElementById?.("create-sheet");
+          this.trapFocus(event, sheet);
+        } else if (event.key === "Escape" && !this.isSubmitting) {
           event.preventDefault?.();
           this.closeCreateModal();
         }
-        if (this.showLogin) {
+        return;
+      }
+
+      if (this.showLogin) {
+        if (event.key === "Tab") {
+          const sheet =
+              this.dom?.loginSheet ?? document.getElementById?.("login-sheet");
+          this.trapFocus(event, sheet);
+        } else if (event.key === "Escape") {
           event.preventDefault?.();
-          this.showLogin = false;
-          this.syncOverlayVisibility();
+          this.closeLoginModal();
         }
+        return;
+      }
+
+      const keyLower = event.key?.toLowerCase?.() ?? "";
+      if ((event.metaKey || event.ctrlKey) && keyLower === "k") {
+        event.preventDefault?.();
+        this.focusElement(this.dom?.searchInput, true);
+        return;
+      }
+
+      const target = event.target;
+      const tag = target?.tagName?.toUpperCase?.() ?? "";
+      const isEditable =
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          Boolean(target?.isContentEditable);
+      if (
+          event.key === "/" &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          !event.altKey &&
+          !isEditable
+      ) {
+        event.preventDefault?.();
+        this.focusElement(this.dom?.searchInput, true);
       }
     },
 
@@ -1432,26 +1632,49 @@ function dolphinDrop() {
         });
         this.token = data.token;
         sessionStorage.setItem("dd_token", data.token);
-        this.password = "";
-        if (this.dom?.loginPass) this.dom.loginPass.value = "";
-        this.showLogin = false;
         this.syncAuthUi(true);
-        this.syncOverlayVisibility();
+        this.closeLoginModal(this.dom?.createOpenBtn);
       } catch (err) {
         this.setError("login", err?.message ?? "Login failed");
+        this.$nextTick(() => {
+          const input =
+              this.dom?.loginPass ?? document.getElementById?.("pass");
+          this.focusElement(input, true);
+        });
       }
     },
 
     openAdminLogin() {
+      clearTimeout(this.loginCloseTimer);
+      this.dom?.loginOverlay?.getAnimations?.().forEach((anim) => anim.cancel());
+      this.dom?.loginSheet?.getAnimations?.().forEach((anim) => anim.cancel());
+      this.loginReturnFocusEl =
+          document.activeElement ?? this.dom?.loginOpenBtn ?? null;
       this.setError("login", "");
       this.showLogin = true;
       this.syncOverlayVisibility();
       this.$nextTick(() => {
         const input =
-            this.dom?.loginPass ?? document.getElementById("pass");
-        input?.focus();
-        input?.select();
+            this.dom?.loginPass ?? document.getElementById?.("pass");
+        this.focusElement(input, true);
       });
+    },
+
+    closeLoginModal(restoreTarget = null) {
+      if (!this.showLogin) return;
+      this.showLogin = false;
+      this.password = "";
+      if (this.dom?.loginPass) this.dom.loginPass.value = "";
+      this.setError("login", "");
+      const target =
+          restoreTarget ?? this.loginReturnFocusEl ?? this.dom?.loginOpenBtn;
+      this.loginReturnFocusEl = null;
+      this.closeDialogAnimated(
+          this.dom?.loginOverlay,
+          this.dom?.loginSheet,
+          "loginCloseTimer",
+          target,
+      );
     },
 
     async logout() {
@@ -1469,11 +1692,21 @@ function dolphinDrop() {
     },
 
     openCreateModal() {
+      clearTimeout(this.createCloseTimer);
+      this.dom?.createOverlay?.getAnimations?.().forEach((anim) => anim.cancel());
+      this.dom?.createSheet?.getAnimations?.().forEach((anim) => anim.cancel());
+      this.createReturnFocusEl =
+          document.activeElement ?? this.dom?.createOpenBtn ?? null;
       this.setError("create", "");
       this.showCreate = true;
       this.syncOverlayVisibility();
       this.syncUploaderUi();
       this.syncCreateSubmitUi();
+      this.$nextTick(() => {
+        const input =
+            this.dom?.createTitle ?? document.getElementById?.("title");
+        this.focusElement(input);
+      });
     },
 
     setDragging(active) {
@@ -1481,11 +1714,18 @@ function dolphinDrop() {
       this.dom?.dropzone?.classList.toggle("is-dragover", active);
     },
 
-    closeCreateModal() {
-      if (this.isSubmitting) return;
+    closeCreateModal(force = false) {
+      if ((this.isSubmitting && !force) || !this.showCreate) return;
       this.showCreate = false;
       this.setDragging(false);
-      this.syncOverlayVisibility();
+      const target = this.createReturnFocusEl ?? this.dom?.createOpenBtn;
+      this.createReturnFocusEl = null;
+      this.closeDialogAnimated(
+          this.dom?.createOverlay,
+          this.dom?.createSheet,
+          "createCloseTimer",
+          target,
+      );
     },
   };
 }

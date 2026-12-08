@@ -1087,4 +1087,202 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             globalWithXhr.XMLHttpRequest = prevXhr;
         }
     });
+
+    test("automatic focus, focus restoration, focus trap, and keyboard shortcuts work", async () => {
+        const {vm, mockDoc} = loadClientApp(async () => new Response("{}"));
+        const makeDomStub = () => ({
+            setAttribute: () => {},
+            addEventListener: () => {},
+            append: () => {},
+            appendChild: () => {},
+            style: {},
+        });
+        Object.assign(mockDoc, {
+            createElement: () => makeDomStub(),
+            createDocumentFragment: () => makeDomStub(),
+        });
+        const focusLog: string[] = [];
+        const selectLog: string[] = [];
+
+        const makeFocusable = (id: string, extra: Record<string, unknown> = {}) => ({
+            id,
+            hidden: false,
+            disabled: false,
+            isConnected: true,
+            value: "",
+            classList: {
+                add: () => {},
+                remove: () => {},
+                toggle: () => {},
+            },
+            closest: () => null,
+            focus: () => {
+                focusLog.push(id);
+                (mockDoc as Record<string, unknown>).activeElement = node;
+            },
+            select: () => {
+                selectLog.push(id);
+            },
+            getBoundingClientRect: () => ({left: 0, top: 0, width: 200, height: 100, bottom: 100}),
+            getAnimations: () => [],
+            ...extra,
+        });
+
+        let node: Record<string, unknown>;
+        const searchInput = (node = makeFocusable("search-input"));
+        const loginOpenBtn = makeFocusable("login-open-btn");
+        const createOpenBtn = makeFocusable("create-open-btn");
+        const loginPass = makeFocusable("pass");
+        const loginCancelBtn = makeFocusable("login-cancel-btn");
+        const createTitle = makeFocusable("title");
+        const detailCloseBtn = makeFocusable("detail-close-btn");
+        const detailDeleteBtn = makeFocusable("detail-delete-btn", {hidden: true});
+
+        const makeSheet = (id: string, focusables: unknown[]) => ({
+            id,
+            contains: (el: unknown) => focusables.includes(el),
+            querySelectorAll: () => focusables,
+            focus: () => {
+                focusLog.push(id);
+                (mockDoc as Record<string, unknown>).activeElement = null;
+            },
+            getBoundingClientRect: () => ({left: 50, top: 40, width: 600, height: 400, bottom: 440}),
+            getAnimations: () => [],
+        });
+
+        const detailSheet = makeSheet("detail-sheet", [detailCloseBtn, detailDeleteBtn]);
+        const loginSheet = makeSheet("login-sheet", [loginPass, loginCancelBtn]);
+        const createSheet = makeSheet("create-sheet", [createTitle]);
+
+        const detailOverlay = {hidden: true, getAnimations: () => []};
+        const loginOverlay = {hidden: true, getAnimations: () => []};
+        const createOverlay = {hidden: true, getAnimations: () => []};
+
+        vm.dom = {
+            searchInput,
+            searchClearBtn: {hidden: true},
+            loginOpenBtn,
+            createOpenBtn,
+            loginOverlay,
+            loginSheet,
+            loginPass,
+            loginError: {hidden: true, textContent: ""},
+            createOverlay,
+            createSheet,
+            createTitle,
+            createError: {hidden: true, textContent: ""},
+            clearPhotosBtn: {hidden: true},
+            dropzoneSub: {textContent: ""},
+            previewGrid: {hidden: true, replaceChildren: () => {}},
+            uploadProgressWrap: {hidden: true},
+            uploadProgressBar: {value: 0},
+            uploadProgressLabel: {textContent: ""},
+            createCancelBtn: {disabled: false},
+            createSubmitBtn: {disabled: false, textContent: ""},
+            dropzone: {classList: {toggle: () => {}}},
+            detailOverlay,
+            detailSheet,
+            detailCategory: {textContent: ""},
+            detailDate: {textContent: ""},
+            detailTitle: {textContent: ""},
+            detailLocation: {textContent: ""},
+            detailDescription: {textContent: ""},
+            detailCarousel: {hidden: false},
+            detailPrevBtn: {hidden: false},
+            detailNextBtn: {hidden: false},
+            detailCounter: {hidden: false, textContent: ""},
+            detailThumbs: {hidden: false, replaceChildren: () => {}, appendChild: () => {}, querySelectorAll: () => []},
+            detailTrack: {
+                classList: {add: () => {}, remove: () => {}},
+                style: {},
+                offsetWidth: 0,
+                replaceChildren: () => {},
+                appendChild: () => {},
+                querySelectorAll: () => [],
+            },
+            detailAppendWrap: {hidden: true},
+            detailSlotsLeft: {textContent: ""},
+            detailAppendInput: {disabled: false},
+            detailAppendStatus: {hidden: true},
+            detailFullLink: {hidden: true, href: ""},
+            detailDeleteBtn,
+            detailError: {hidden: true, textContent: ""},
+        };
+
+        // '/' focuses & selects search when not in editable input
+        let prevented = false;
+        vm.handleKeydown({key: "/", preventDefault: () => { prevented = true; }});
+        expect(prevented).toBe(true);
+        expect(focusLog.at(-1)).toBe("search-input");
+        expect(selectLog.at(-1)).toBe("search-input");
+
+        // '/' does NOT steal focus when typing inside an INPUT
+        prevented = false;
+        vm.handleKeydown({
+            key: "/",
+            target: {tagName: "INPUT"},
+            preventDefault: () => { prevented = true; },
+        });
+        expect(prevented).toBe(false);
+
+        // Cmd/Ctrl+K focuses search even from an input
+        vm.handleKeydown({
+            key: "k",
+            ctrlKey: true,
+            target: {tagName: "INPUT"},
+            preventDefault: () => { prevented = true; },
+        });
+        expect(prevented).toBe(true);
+        expect(focusLog.at(-1)).toBe("search-input");
+
+        // Opening login modal focuses #pass; closing restores focus
+        (mockDoc as Record<string, unknown>).activeElement = loginOpenBtn;
+        vm.openAdminLogin();
+        expect(focusLog.at(-1)).toBe("pass");
+        // Tab wraps inside login sheet
+        (mockDoc as Record<string, unknown>).activeElement = loginCancelBtn;
+        vm.handleKeydown({key: "Tab", preventDefault: () => {}});
+        expect(focusLog.at(-1)).toBe("pass");
+        vm.closeLoginModal();
+        expect(focusLog.at(-1)).toBe("login-open-btn");
+
+        // Opening create modal auto-focuses #title; closing restores focus
+        (mockDoc as Record<string, unknown>).activeElement = createOpenBtn;
+        vm.openCreateModal();
+        expect(focusLog.at(-1)).toBe("title");
+        vm.closeCreateModal();
+        expect(focusLog.at(-1)).toBe("create-open-btn");
+
+        // Single-photo item hides detailCounter; multi-photo item supports Home/End
+        const singlePhotoItem = {
+            id: "single-1",
+            title: "Hat",
+            category: "Clothing",
+            location: "Quad",
+            description: "Green",
+            images: ["only.jpg"],
+            created_at: "2026-12-01T12:00:00.000Z",
+        };
+        vm.openItem(singlePhotoItem);
+        expect(vm.dom.detailCounter.hidden).toBe(true);
+        expect(focusLog.at(-1)).toBe("detail-sheet");
+        vm.closeItem();
+        await new Promise((r) => setTimeout(r, 240));
+
+        const multiPhotoItem = {
+            ...singlePhotoItem,
+            id: "multi-1",
+            images: ["1.jpg", "2.jpg", "3.jpg"],
+        };
+        const cardBtn = makeFocusable("card-multi-1");
+        vm.openItem(multiPhotoItem, {currentTarget: cardBtn});
+        expect(vm.dom.detailCounter.hidden).toBe(false);
+        vm.handleKeydown({key: "End", preventDefault: () => {}});
+        expect(vm.modalIndex).toBe(2);
+        vm.handleKeydown({key: "Home", preventDefault: () => {}});
+        expect(vm.modalIndex).toBe(0);
+        vm.closeItem();
+        await new Promise((r) => setTimeout(r, 240));
+        expect(focusLog.at(-1)).toBe("card-multi-1");
+    });
 });

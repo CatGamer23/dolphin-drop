@@ -172,6 +172,11 @@ button,
     opacity 0.15s ease;
 }
 
+button:active:not(:disabled),
+.link-btn:active {
+    transform: scale(0.97);
+}
+
 button:disabled {
     opacity: 0.6;
     cursor: not-allowed;
@@ -224,7 +229,7 @@ button:disabled {
     border: none;
     padding: 0.2rem 0.4rem;
     font-size: 0.84rem;
-    color: var(--brand-gold);
+    color: var(--link-color);
 }
 
 .btn-link:hover {
@@ -295,7 +300,42 @@ textarea:focus {
 .search-input {
     width: 100%;
     padding-left: 2.25rem;
-    padding-right: 2.1rem;
+    padding-right: 2.2rem;
+}
+
+.search-input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.search-kbd {
+    position: absolute;
+    right: 0.55rem;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 0.35rem;
+    border-radius: 5px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-alt);
+    color: var(--muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+}
+
+.search-input:focus ~ .search-kbd,
+.search-input:not(:placeholder-shown) ~ .search-kbd {
+    opacity: 0;
+}
+
+@media (hover: none), (max-width: 560px) {
+    .search-kbd {
+        display: none;
+    }
 }
 
 .search-clear {

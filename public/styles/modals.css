@@ -60,6 +60,10 @@
     will-change: transform, opacity;
 }
 
+.sheet:focus {
+    outline: none;
+}
+
 .sheet-lg {
     max-width: min(1020px, 95vw);
 }
@@ -261,13 +265,30 @@
 }
 
 .append-label {
-    display: flex;
+    display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.6rem;
-    font-size: 0.86rem;
-    font-weight: 600;
     cursor: pointer;
+}
+
+.append-trigger {
+    font-size: 0.85rem;
+    padding: 0.45rem 0.85rem;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.append-label:has(:focus-visible) .append-trigger {
+    outline: 2px solid var(--brand-gold);
+    outline-offset: 2px;
+}
+
+.append-label:has(:disabled) {
+    cursor: not-allowed;
+    opacity: 0.6;
 }
 
 .muted-small {
@@ -326,6 +347,11 @@
 .dropzone.is-dragover {
     border-color: var(--brand-gold);
     background: var(--brand-gold-soft);
+}
+
+.dropzone:has(:focus-visible) {
+    border-color: var(--brand-gold);
+    box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .dropzone svg {

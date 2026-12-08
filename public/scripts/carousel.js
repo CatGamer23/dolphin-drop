@@ -84,6 +84,20 @@ function animateDetailSheet(sheet, cardRect, opening) {
   );
 }
 
+function animateOverlayFade(overlay, opening, duration = 200) {
+  if (!overlay?.animate || prefersReducedMotion()) return;
+  overlay.getAnimations?.().forEach((anim) => anim.cancel());
+  if (opening) return;
+  overlay.animate(
+      [{opacity: 1}, {opacity: 0}],
+      {
+        duration,
+        easing: "ease-out",
+        fill: "forwards",
+      },
+  );
+}
+
 function carouselMixin() {
   return {
     cardIndices: {},
@@ -220,7 +234,7 @@ function carouselMixin() {
             ".modal-thumb-btn.is-active",
         );
         activeBtn?.scrollIntoView?.({
-          behavior: "smooth",
+          behavior: prefersReducedMotion() ? "auto" : "smooth",
           block: "nearest",
           inline: "center",
         });

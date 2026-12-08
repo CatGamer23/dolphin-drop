@@ -34,10 +34,16 @@
     z-index: 1;
 }
 
-.card:hover {
+.card:hover,
+.card:focus-visible {
     transform: translateY(-3px);
     border-color: var(--brand-gold);
     box-shadow: var(--shadow-card-hover);
+}
+
+.card:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--focus-ring), var(--shadow-card-hover);
 }
 
 /* Card Carousel */

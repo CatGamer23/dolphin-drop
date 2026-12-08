@@ -7,6 +7,7 @@
     --brand-gold: #b8943c;
     --brand-gold-hover: #a5822f;
     --brand-gold-soft: rgba(184, 148, 60, 0.14);
+    --link-color: #8c6d1f;
 
     --bg: #f3f6f8;
     --bg-glow: radial-gradient(
@@ -49,6 +50,7 @@
     --brand-gold: #d2af5a;
     --brand-gold-hover: #dfc073;
     --brand-gold-soft: rgba(210, 175, 90, 0.15);
+    --link-color: var(--brand-gold);
 
     --bg: #0a1017;
     --bg-glow: radial-gradient(
@@ -85,6 +87,14 @@
 
 * {
     box-sizing: border-box;
+}
+
+html {
+    scrollbar-gutter: stable;
+}
+
+body.modal-open {
+    overflow: hidden;
 }
 
 [hidden] {
@@ -137,10 +147,17 @@ body {
 :root.is-theme-transitioning .modal-stage,
 :root.is-theme-transitioning .modal-thumb-btn,
 :root.is-theme-transitioning .btn-neutral,
+:root.is-theme-transitioning .btn-gold,
+:root.is-theme-transitioning .btn-danger,
+:root.is-theme-transitioning .btn-link,
 :root.is-theme-transitioning .search-clear,
+:root.is-theme-transitioning .search-kbd,
 :root.is-theme-transitioning .admin-append-photos,
 :root.is-theme-transitioning .dropzone,
+:root.is-theme-transitioning .preview-card,
 :root.is-theme-transitioning .progress-bar,
+:root.is-theme-transitioning .skeleton-media,
+:root.is-theme-transitioning .skeleton-line,
 :root.is-theme-transitioning input,
 :root.is-theme-transitioning select,
 :root.is-theme-transitioning textarea {
@@ -192,6 +209,9 @@ body {
     .dot,
     .grid,
     .empty-state,
+    .empty-state:not([hidden]),
+    .skeleton-media,
+    .skeleton-line,
     .theme-switcher,
     .theme-slider,
     .theme-btn,

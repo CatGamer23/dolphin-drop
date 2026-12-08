@@ -126,8 +126,12 @@ function uploaderMixin() {
         this.draft = emptyDraft();
         if (this.dom?.createForm) this.dom.createForm.reset();
         this.clearQueuedPhotos();
-        this.showCreate = false;
-        this.syncOverlayVisibility?.();
+        if (this.closeCreateModal) {
+          this.closeCreateModal(true);
+        } else {
+          this.showCreate = false;
+          this.syncOverlayVisibility?.();
+        }
         await Promise.all([this.fetchItems(true), this.fetchStats()]);
       } catch (err) {
         this.setError?.("create", err?.message ?? "Could not create listing");
@@ -185,14 +189,17 @@ function uploaderMixin() {
           method: "DELETE",
           headers: authHeaders(this.token),
         });
+        clearTimeout(this.modalCloseTimer);
         this.modalOpen = false;
         this.selectedItem = null;
         this.lastCardEl = null;
+        this.detailReturnFocusEl = null;
         this.syncOverlayVisibility?.();
         this.items = this.items.filter((item) => item.id !== id);
         this.totalItems = Math.max(0, this.totalItems - 1);
         this.removeCardFromDom?.(id);
         this.syncGridAndStatsUi?.();
+        this.focusElement?.(this.dom?.createOpenBtn ?? this.dom?.searchInput);
         await this.fetchStats();
       } catch (err) {
         this.setError?.("detail", err?.message ?? "Could not delete listing");

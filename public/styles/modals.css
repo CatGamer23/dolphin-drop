@@ -483,6 +483,14 @@
     flex-direction: column;
     gap: 0.35rem;
     margin-bottom: 0.9rem;
+    min-width: 0;
+}
+
+.field input,
+.field select,
+.field textarea {
+    width: 100%;
+    min-width: 0;
 }
 
 .field-row {

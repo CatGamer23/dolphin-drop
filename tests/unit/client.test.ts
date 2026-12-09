@@ -242,6 +242,9 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
         expect(modalsCss).toContain(".sheet-header-meta .badge-status");
         expect(css).toContain(".dot:hover:not(.is-active)");
         expect(galleryCss).toContain(".gallery-dots .dot:hover:not(.is-active)");
+        expect(css).toContain("-webkit-appearance: none");
+        expect(css).toContain("padding-right: 2.25rem");
+        expect(modalsCss).toContain(".field select");
     });
 
     test("theme.js pre-paint bootstrap resolves light, dark, and system theme preferences", () => {

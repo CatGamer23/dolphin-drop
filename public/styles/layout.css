@@ -208,13 +208,20 @@ header {
 
     .theme-select {
         display: inline-block;
+        height: auto;
         min-height: 40px;
-        padding: 0.45rem 0.65rem;
+        padding: 0.45rem 1.85rem 0.45rem 0.65rem;
         font-size: 0.86rem;
         font-weight: 600;
         line-height: 1.2;
         border-radius: 9px;
-        background: rgba(0, 0, 0, 0.24);
+        background-color: rgba(0, 0, 0, 0.24);
+        background-image: linear-gradient(45deg, transparent 50%, rgba(255, 255, 255, 0.85) 50%),
+        linear-gradient(135deg, rgba(255, 255, 255, 0.85) 50%, transparent 50%);
+        background-position: calc(100% - 14px) 50%,
+        calc(100% - 9px) 50%;
+        background-size: 5px 5px, 5px 5px;
+        background-repeat: no-repeat;
         color: #ffffff;
         border: 1px solid rgba(255, 255, 255, 0.24);
         flex-shrink: 0;
@@ -284,7 +291,7 @@ header {
     }
 
     .theme-select {
-        padding: 0.45rem 0.56rem;
+        padding: 0.45rem 1.7rem 0.45rem 0.56rem;
         font-size: 0.84rem;
     }
 
@@ -332,7 +339,7 @@ header {
     }
 
     .theme-select {
-        padding: 0.45rem 0.4rem;
+        padding: 0.45rem 1.55rem 0.45rem 0.4rem;
         font-size: 0.78rem;
     }
 
@@ -468,7 +475,8 @@ select,
 textarea {
     font: inherit;
     font-size: 0.92rem;
-    background: var(--surface-elevated);
+    line-height: 1.5;
+    background-color: var(--surface-elevated);
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 9px;
@@ -476,6 +484,23 @@ textarea {
     transition: border-color 0.15s ease,
     box-shadow 0.15s ease,
     background-color 0.15s ease;
+}
+
+input:not([type="file"]),
+select {
+    height: 2.65rem;
+}
+
+select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 2.25rem;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 17px) 50%,
+    calc(100% - 12px) 50%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
 }
 
 input:focus,

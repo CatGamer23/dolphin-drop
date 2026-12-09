@@ -976,4 +976,151 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
             else process.env.DOLPHIN_ENV = prevEnv;
         }
     });
+
+    test("enforces proxy anti-spoofing, streaming 413 body limits, password rotation invalidation, strict PATCH types, and fail-closed delete", async () => {
+        const prevTrust = process.env.TRUST_PROXY;
+        const prevPass = process.env.ADMIN_PASSWORD;
+        const prevDelay = process.env.CLAIM_DELETE_DELAY_HOURS;
+        const targetIp = "198.51.100.200";
+
+        try {
+            // 1. With TRUST_PROXY=true, rotating CF-Connecting-IP and prepending spoofed XFF IPs still rate-limits the real client IP
+            process.env.TRUST_PROXY = "true";
+            clearLoginFailures(targetIp);
+            for (let i = 0; i < 10; i++) {
+                const res = await fetch(`${baseUrl}/api/login`, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "CF-Connecting-IP": `203.0.113.${i + 1}`,
+                        "X-Forwarded-For": `192.0.2.${i + 1}, ${targetIp}`,
+                    },
+                    body: JSON.stringify({password: "wrong"}),
+                });
+                expect(res.status).toBe(401);
+            }
+            const spoofBlocked = await fetch(`${baseUrl}/api/login`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "CF-Connecting-IP": "203.0.113.250",
+                    "X-Forwarded-For": `192.0.2.250, ${targetIp}`,
+                },
+                body: JSON.stringify({password: "test-admin-password-123"}),
+            });
+            expect(spoofBlocked.status).toBe(429);
+
+            // 2. Streaming oversized JSON body without Content-Length is rejected with 413
+            const streamRes = await fetch(`${baseUrl}/api/login`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Forwarded-For": "198.51.100.201",
+                },
+                body: new ReadableStream({
+                    start(controller) {
+                        controller.enqueue(new TextEncoder().encode(`{"password":"${"a".repeat(6000)}"}`));
+                        controller.close();
+                    },
+                }),
+            });
+            expect(streamRes.status).toBe(413);
+
+            // 3. Rotating ADMIN_PASSWORD immediately invalidates previously issued Bearer tokens
+            const loginRes = await fetch(`${baseUrl}/api/login`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Forwarded-For": "198.51.100.202",
+                },
+                body: JSON.stringify({password: "test-admin-password-123"}),
+            });
+            expect(loginRes.status).toBe(200);
+            const {token} = (await loginRes.json()) as { token: string };
+
+            process.env.ADMIN_PASSWORD = "rotated-secret-password-999";
+            const rotatedSession = await fetch(`${baseUrl}/api/session`, {
+                headers: {Authorization: `Bearer ${token}`},
+            }).then((r) => r.json() as Promise<{ authenticated: boolean }>);
+            expect(rotatedSession.authenticated).toBe(false);
+            expect(
+                (
+                    await fetch(`${baseUrl}/api/items`, {
+                        method: "POST",
+                        headers: {Authorization: `Bearer ${token}`},
+                    })
+                ).status,
+            ).toBe(401);
+
+            // Log in with rotated password for remaining checks
+            const newLoginRes = await fetch(`${baseUrl}/api/login`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Forwarded-For": "198.51.100.202",
+                },
+                body: JSON.stringify({password: "rotated-secret-password-999"}),
+            });
+            expect(newLoginRes.status).toBe(200);
+            const {token: newToken} = (await newLoginRes.json()) as { token: string };
+
+            // 4. Strict PATCH JSON validation rejects arrays and non-string text/category fields
+            const badTimestampId = "bad-claim-ts-item";
+            insertItem({
+                id: badTimestampId,
+                title: "Validation Target",
+                category: "Other",
+                location: "Hall",
+                description: "Testing strict PATCH and fail-closed delete",
+                status: "Claimed",
+                claimed_at: "not-a-valid-timestamp",
+                images: [],
+                created_at: new Date().toISOString(),
+            });
+
+            for (const badPayload of [
+                [],
+                {location: 123},
+                {description: true},
+                {category: ["Other"]},
+            ]) {
+                const res = await fetch(`${baseUrl}/api/items/${badTimestampId}`, {
+                    method: "PATCH",
+                    headers: {
+                        Authorization: `Bearer ${newToken}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify(badPayload),
+                });
+                expect(res.status).toBe(400);
+            }
+
+            // 5. Unparseable claimed_at fails closed with 409 even when delay is 0
+            process.env.CLAIM_DELETE_DELAY_HOURS = "0";
+            const failClosedDel = await fetch(`${baseUrl}/api/items/${badTimestampId}`, {
+                method: "DELETE",
+                headers: {Authorization: `Bearer ${newToken}`},
+            });
+            expect(failClosedDel.status).toBe(409);
+
+            // 6. Capped 60-token short search query returns 200 cleanly
+            const sixtyTokens = Array.from({length: 60}, () => "a").join(" ");
+            const searchRes = await fetch(
+                `${baseUrl}/api/items?q=${encodeURIComponent(sixtyTokens)}`,
+            );
+            expect(searchRes.status).toBe(200);
+
+            db.run("DELETE FROM items WHERE id = ?", [badTimestampId]);
+        } finally {
+            clearLoginFailures(targetIp);
+            clearLoginFailures("198.51.100.201");
+            clearLoginFailures("198.51.100.202");
+            if (prevTrust === undefined) delete process.env.TRUST_PROXY;
+            else process.env.TRUST_PROXY = prevTrust;
+            if (prevPass === undefined) delete process.env.ADMIN_PASSWORD;
+            else process.env.ADMIN_PASSWORD = prevPass;
+            if (prevDelay === undefined) delete process.env.CLAIM_DELETE_DELAY_HOURS;
+            else process.env.CLAIM_DELETE_DELAY_HOURS = prevDelay;
+        }
+    });
 });

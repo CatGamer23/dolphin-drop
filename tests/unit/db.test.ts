@@ -192,12 +192,31 @@ describe("database CRUD, FTS5 trigram search, pagination, and performance", () =
             "edge-1",
         ]);
 
-        // 1-char, duplicated, and backslash-escaped LIKE search
+        // 1-char, duplicated, capped, and backslash-escaped LIKE search
         expect(queryItems({q: "\\"}).total).toBe(1);
         expect(queryItems({q: "K"}).total).toBeGreaterThanOrEqual(1);
         expect(
             queryItems({q: "a b c d e f g h i j k l m n o p"}).total,
         ).toBeGreaterThanOrEqual(0);
+
+        // Enforce MAX_LIKE_TERMS (8) and MAX_FTS_TERMS (12) caps
+        insertItem({
+            id: "search-cap-1",
+            title: "t1 t2 t3 t4 t5 t6 t7 t8",
+            category: "Other",
+            location: "w01 w02 w03 w04 w05 w06",
+            description: "w07 w08 w09 w10 w11 w12",
+            status: "Unclaimed",
+            claimed_at: null,
+            images: [],
+            created_at: "2026-12-01T00:00:00.000Z",
+        });
+        expect(queryItems({q: "t1 zz"}).total).toBe(0);
+        expect(queryItems({q: "t1 t2 t3 t4 t5 t6 t7 t8 zz"}).total).toBe(1);
+        expect(
+            queryItems({q: "w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 nonexistent"}).total,
+        ).toBe(1);
+        deleteItemById("search-cap-1");
 
         // updateItemById updates FTS5 index (old term gone, new term matches)
         updateItemById("edge-1", {

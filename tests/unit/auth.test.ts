@@ -179,8 +179,49 @@ describe("auth security model", () => {
 
             process.env.ADMIN_PASSWORD = "initial-password-123";
             expect(isAdminRequest(req)).toBe(false);
+
+            const tok2 = verifyAdminLogin("initial-password-123")!;
+            const req2 = new Request("http://localhost/api/items", {
+                headers: {Authorization: `Bearer ${tok2}`},
+            });
+            expect(isAdminRequest(req2)).toBe(true);
+            process.env.ADMIN_PASSWORD = "";
+            expect(isAdminRequest(req2)).toBe(false);
         } finally {
             process.env.ADMIN_PASSWORD = prevPass;
+        }
+    });
+
+    test("caps tracked loginFailures entries to prevent unbounded memory growth", () => {
+        const firstIp = "10.99.0.1";
+        clearLoginFailures(firstIp);
+        for (let i = 0; i < 10; i++) {
+            recordLoginFailure(firstIp);
+        }
+        expect(getLoginRetryAfterSec(firstIp)).toBeGreaterThan(0);
+
+        const totalExtra = 4096;
+        const extraIps: string[] = [];
+        for (let i = 0; i < totalExtra; i++) {
+            const a = (i >> 8) & 0xff;
+            const b = i & 0xff;
+            const ip = `10.100.${a}.${b}`;
+            extraIps.push(ip);
+            recordLoginFailure(ip);
+        }
+
+        // Oldest entry was evicted when exceeding MAX_LOGIN_FAILURE_ENTRIES (4096)
+        expect(getLoginRetryAfterSec(firstIp)).toBe(0);
+
+        // Most recent IP remains tracked and locks out at 10 failures
+        const newestIp = extraIps[extraIps.length - 1]!;
+        for (let i = 1; i < 10; i++) {
+            recordLoginFailure(newestIp);
+        }
+        expect(getLoginRetryAfterSec(newestIp)).toBeGreaterThan(0);
+
+        for (const ip of extraIps) {
+            clearLoginFailures(ip);
         }
     });
 

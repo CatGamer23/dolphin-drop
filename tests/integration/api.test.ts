@@ -587,6 +587,14 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
         clearLoginFailures("::1");
         clearLoginFailures("local");
 
+        // Oversized JSON payloads are rejected with 413 before buffering
+        const oversizedLogin = await fetch(`${baseUrl}/api/login`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({password: "x".repeat(8192)}),
+        });
+        expect(oversizedLogin.status).toBe(413);
+
         const loginRes = await fetch(`${baseUrl}/api/login`, {
             method: "POST",
             headers: {"Content-Type": "application/json"},
@@ -712,6 +720,30 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
                 })
             ).status,
         ).toBe(400);
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items/${zeroItem.id}`, {
+                    method: "PATCH",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({title: {nested: "object"}}),
+                })
+            ).status,
+        ).toBe(400);
+        expect(
+            (
+                await fetch(`${baseUrl}/api/items/${zeroItem.id}`, {
+                    method: "PATCH",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({description: "d".repeat(20_000)}),
+                })
+            ).status,
+        ).toBe(413);
         expect(
             (
                 await fetch(`${baseUrl}/api/items/${zeroItem.id}`, {

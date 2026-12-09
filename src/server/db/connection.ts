@@ -165,9 +165,21 @@ db.run(`
     CREATE TABLE IF NOT EXISTS sessions
     (
         digest     TEXT PRIMARY KEY,
-        expires_at INTEGER NOT NULL
+        expires_at INTEGER NOT NULL,
+        pw_hash    TEXT    NOT NULL DEFAULT ''
     )
 `);
+/**
+ * Existing column metadata for the `sessions` table used to apply additive migrations.
+ */
+const sessionCols = db.query("PRAGMA table_info(sessions)").all() as Array<{
+    /** Column name returned by `PRAGMA table_info`. */
+    name: string;
+}>;
+if (!sessionCols.some((c) => c.name === "pw_hash")) {
+    // noinspection SqlResolve
+    db.run("ALTER TABLE sessions ADD COLUMN pw_hash TEXT NOT NULL DEFAULT ''");
+}
 // noinspection SqlResolve
 db.run(
     "CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at)",

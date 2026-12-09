@@ -250,12 +250,29 @@ export const MAX_LOGIN_FAILURES = parsePositiveInt(
 );
 
 /**
+ * Supported reverse-proxy IP trust modes derived from `TRUST_PROXY`.
+ */
+export type TrustProxyMode = "off" | "proxy" | "cloudflare";
+
+/**
+ * Resolves the reverse-proxy trust mode from `TRUST_PROXY`.
+ *
+ * @returns `"cloudflare"` when `TRUST_PROXY=cloudflare`, `"proxy"` when `"true"`, or `"off"` otherwise.
+ */
+export function getTrustProxyMode(): TrustProxyMode {
+    const raw = (process.env.TRUST_PROXY ?? "").trim().toLowerCase();
+    if (raw === "cloudflare") return "cloudflare";
+    if (raw === "true") return "proxy";
+    return "off";
+}
+
+/**
  * Checks whether proxy forwarding headers should be trusted for client IP resolution.
  *
- * @returns `true` when `TRUST_PROXY` is `"true"` (case-insensitive); otherwise `false`.
+ * @returns `true` when `TRUST_PROXY` is `"true"` or `"cloudflare"` (case-insensitive); otherwise `false`.
  */
 export function getTrustProxy(): boolean {
-    return (process.env.TRUST_PROXY ?? "").trim().toLowerCase() === "true";
+    return getTrustProxyMode() !== "off";
 }
 
 /**

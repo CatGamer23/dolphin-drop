@@ -108,12 +108,13 @@ describe("auth security model", () => {
         expect(getLoginRetryAfterSec(ip)).toBe(0);
     });
 
-    test("resolveClientIp ignores forwarded headers unless TRUST_PROXY=true", () => {
+    test("resolveClientIp enforces TRUST_PROXY modes and resists header spoofing", () => {
         const prevTrustProxy = process.env.TRUST_PROXY;
         try {
             const req = new Request("http://localhost/api/login", {
                 headers: {
-                    "x-forwarded-for": "203.0.113.9, 10.0.0.1",
+                    "cf-connecting-ip": "2001:db8::99",
+                    "x-forwarded-for": "203.0.113.9, 198.51.100.77",
                     "x-real-ip": "198.51.100.5",
                 },
             });
@@ -121,28 +122,31 @@ describe("auth security model", () => {
             process.env.TRUST_PROXY = "false";
             expect(resolveClientIp(req, "127.0.0.1")).toBe("127.0.0.1");
 
+            // Standard proxy mode ignores CF-Connecting-IP and prefers X-Real-IP
             process.env.TRUST_PROXY = "true";
-            expect(resolveClientIp(req, "127.0.0.1")).toBe("203.0.113.9");
+            expect(resolveClientIp(req, "127.0.0.1")).toBe("198.51.100.5");
+
+            // Without X-Real-IP, rightmost valid X-Forwarded-For entry wins (blocks leftmost spoofing)
+            const xffOnlyReq = new Request("http://localhost/api/login", {
+                headers: {
+                    "cf-connecting-ip": "2001:db8::99",
+                    "x-forwarded-for": "203.0.113.9, 198.51.100.77",
+                },
+            });
+            expect(resolveClientIp(xffOnlyReq, "127.0.0.1")).toBe("198.51.100.77");
 
             const badHeaderReq = new Request("http://localhost/api/login", {
                 headers: {"x-forwarded-for": "not-an-ip"},
             });
             expect(resolveClientIp(badHeaderReq, "127.0.0.1")).toBe("127.0.0.1");
 
-            // Precedence: cf-connecting-ip > x-forwarded-for > x-real-ip, plus IPv6 & empty peer fallback
-            const cfReq = new Request("http://localhost/api/login", {
-                headers: {
-                    "cf-connecting-ip": "2001:db8::1",
-                    "x-forwarded-for": "203.0.113.9",
-                    "x-real-ip": "198.51.100.5",
-                },
-            });
-            expect(resolveClientIp(cfReq, "127.0.0.1")).toBe("2001:db8::1");
+            // Cloudflare mode trusts CF-Connecting-IP first, then X-Real-IP / rightmost XFF
+            process.env.TRUST_PROXY = "cloudflare";
+            expect(resolveClientIp(req, "127.0.0.1")).toBe("2001:db8::99");
 
             const mixedXffReq = new Request("http://localhost/api/login", {
                 headers: {
-                    "x-forwarded-for": "unknown, 198.51.100.42",
-                    "x-real-ip": "198.51.100.5",
+                    "x-forwarded-for": "198.51.100.42, unknown",
                 },
             });
             expect(resolveClientIp(mixedXffReq, "127.0.0.1")).toBe("198.51.100.42");
@@ -157,6 +161,26 @@ describe("auth security model", () => {
         } finally {
             if (prevTrustProxy === undefined) delete process.env.TRUST_PROXY;
             else process.env.TRUST_PROXY = prevTrustProxy;
+        }
+    });
+
+    test("rotating or unsetting ADMIN_PASSWORD invalidates existing sessions", () => {
+        const prevPass = process.env.ADMIN_PASSWORD;
+        try {
+            process.env.ADMIN_PASSWORD = "initial-password-123";
+            const tok = verifyAdminLogin("initial-password-123")!;
+            const req = new Request("http://localhost/api/items", {
+                headers: {Authorization: `Bearer ${tok}`},
+            });
+            expect(isAdminRequest(req)).toBe(true);
+
+            process.env.ADMIN_PASSWORD = "rotated-password-456";
+            expect(isAdminRequest(req)).toBe(false);
+
+            process.env.ADMIN_PASSWORD = "initial-password-123";
+            expect(isAdminRequest(req)).toBe(false);
+        } finally {
+            process.env.ADMIN_PASSWORD = prevPass;
         }
     });
 

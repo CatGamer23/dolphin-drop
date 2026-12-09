@@ -9,12 +9,12 @@ All runtime settings can be configured via `.env` or process environment variabl
 
 ### Server & Storage
 
-| Variable           | Default  | Bounds / Notes                                                                                                               |
-|--------------------|----------|------------------------------------------------------------------------------------------------------------------------------|
-| `PORT`             | `3000`   | HTTP server port (`0`–`65535`; `0` binds an ephemeral port)                                                                  |
-| `DOLPHIN_ENV`      | `prod`   | Storage environment (`prod` or `test`). Also controls asset bundling (`prod` bundles & minifies JS/CSS in memory).           |
-| `DOLPHIN_DATA_DIR` | *(auto)* | Optional custom directory overriding `data/<DOLPHIN_ENV>/` for SQLite and uploads                                            |
-| `TRUST_PROXY`      | `false`  | Set to `true` behind a reverse proxy to trust `CF-Connecting-IP`, `X-Forwarded-For`, and `X-Real-IP` for login rate limiting |
+| Variable           | Default  | Bounds / Notes                                                                                                                          |
+|--------------------|----------|-----------------------------------------------------------------------------------------------------------------------------------------|
+| `PORT`             | `3000`   | HTTP server port (`0`–`65535`; `0` binds an ephemeral port)                                                                             |
+| `DOLPHIN_ENV`      | `prod`   | Storage environment (`prod` or `test`). Also controls asset bundling (`prod` bundles & minifies JS/CSS in memory).                      |
+| `DOLPHIN_DATA_DIR` | *(auto)* | Optional custom directory overriding `data/<DOLPHIN_ENV>/` for SQLite and uploads                                                       |
+| `TRUST_PROXY`      | `false`  | Set to `true` behind Nginx/Caddy/ALB (`X-Real-IP` / rightmost `X-Forwarded-For`) or `cloudflare` behind Cloudflare (`CF-Connecting-IP`) |
 
 ### Branding & Listing Defaults
 
@@ -81,8 +81,12 @@ Set `DOLPHIN_DATA_DIR` to point to a persistent volume or custom path outside th
 
 When running behind Nginx, Caddy, Cloudflare, or another reverse proxy:
 
-1. Set `TRUST_PROXY=true` so login rate limiting tracks individual client IPs instead of the proxy's IP.
-2. Ensure the proxy request body limit accommodates multi-photo uploads (up to
+1. Set `TRUST_PROXY=true` (for Nginx, Caddy, or ALB — trusts `X-Real-IP` and the rightmost `X-Forwarded-For` hop) or
+   `TRUST_PROXY=cloudflare` (for Cloudflare — trusts `CF-Connecting-IP` first) so login rate limiting tracks individual
+   client IPs without header spoofing.
+2. Terminate HTTPS/TLS at the reverse proxy (and set `Strict-Transport-Security`) so `ADMIN_PASSWORD` and Bearer tokens
+   are encrypted in transit.
+3. Ensure the proxy request body limit accommodates multi-photo uploads (up to
    `MAX_UPLOAD_MB * MAX_FILES_PER_ITEM + 2 MB`).
 
 ---

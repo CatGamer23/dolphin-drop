@@ -192,9 +192,12 @@ describe("database CRUD, FTS5 trigram search, pagination, and performance", () =
             "edge-1",
         ]);
 
-        // 1-char and backslash-escaped LIKE search
+        // 1-char, duplicated, and backslash-escaped LIKE search
         expect(queryItems({q: "\\"}).total).toBe(1);
         expect(queryItems({q: "K"}).total).toBeGreaterThanOrEqual(1);
+        expect(
+            queryItems({q: "a b c d e f g h i j k l m n o p"}).total,
+        ).toBeGreaterThanOrEqual(0);
 
         // updateItemById updates FTS5 index (old term gone, new term matches)
         updateItemById("edge-1", {

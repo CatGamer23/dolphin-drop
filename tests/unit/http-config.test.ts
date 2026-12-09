@@ -10,6 +10,7 @@ import {
     getClaimDeleteDelayMs,
     getPublicConfig,
     getTrustProxy,
+    getTrustProxyMode,
     IMAGE_QUALITY,
     parseBrandLogoUrl,
     parseHexColor,
@@ -19,7 +20,7 @@ import {
     THUMB_QUALITY,
 } from "../../src/server/config";
 import {buildBrandThemeCss} from "../../src/server/assets";
-import {jsonError, serveJpegFile, servePublicAsset, withSecurityHeaders,} from "../../src/server/http";
+import {jsonError, readJsonBody, serveJpegFile, servePublicAsset, withSecurityHeaders,} from "../../src/server/http";
 import {makeTestImage, TEST_DATA_DIR} from "../helpers/test-env";
 
 describe("server config and HTTP helpers", () => {
@@ -51,8 +52,13 @@ describe("server config and HTTP helpers", () => {
         try {
             process.env.TRUST_PROXY = "TRUE";
             expect(getTrustProxy()).toBe(true);
+            expect(getTrustProxyMode()).toBe("proxy");
+            process.env.TRUST_PROXY = "cloudflare";
+            expect(getTrustProxy()).toBe(true);
+            expect(getTrustProxyMode()).toBe("cloudflare");
             process.env.TRUST_PROXY = " false ";
             expect(getTrustProxy()).toBe(false);
+            expect(getTrustProxyMode()).toBe("off");
 
             process.env.CLAIM_DELETE_DELAY_HOURS = "0";
             expect(getClaimDeleteDelayHours()).toBe(0);
@@ -173,6 +179,46 @@ describe("server config and HTTP helpers", () => {
         expect(res.status).toBe(429);
         expect(res.headers.get("Retry-After")).toBe("60");
         expect(await res.json()).toEqual({error: "Too many requests"});
+    });
+
+    test("readJsonBody enforces Content-Length and streaming size caps", async () => {
+        const headerOverReq = new Request("http://localhost/api/login", {
+            method: "POST",
+            headers: {"Content-Length": "5000", "Content-Type": "application/json"},
+            body: JSON.stringify({password: "ok"}),
+        });
+        const headerOver = await readJsonBody(headerOverReq, 1024);
+        expect(headerOver.ok).toBe(false);
+        if (!headerOver.ok) {
+            expect(headerOver.tooLarge).toBe(true);
+            expect(headerOver.response.status).toBe(413);
+        }
+
+        const streamOverReq = new Request("http://localhost/api/login", {
+            method: "POST",
+            body: new ReadableStream({
+                start(controller) {
+                    controller.enqueue(new TextEncoder().encode(`{"password":"${"a".repeat(2048)}"}`));
+                    controller.close();
+                },
+            }),
+        });
+        const streamOver = await readJsonBody(streamOverReq, 512);
+        expect(streamOver.ok).toBe(false);
+        if (!streamOver.ok) {
+            expect(streamOver.tooLarge).toBe(true);
+            expect(streamOver.response.status).toBe(413);
+        }
+
+        const badJson = await readJsonBody(
+            new Request("http://localhost/api/login", {method: "POST", body: "{bad"}),
+            1024,
+        );
+        expect(badJson.ok).toBe(false);
+        if (!badJson.ok) {
+            expect(badJson.tooLarge).toBe(false);
+            expect(badJson.response.status).toBe(400);
+        }
     });
 
     test("servePublicAsset enforces path safety and serves valid static assets", async () => {

@@ -1,6 +1,12 @@
 import {createHash, randomBytes, timingSafeEqual} from "node:crypto";
 import {isIP} from "node:net";
-import {getTrustProxy, LOGIN_RATE_WINDOW_MINUTES, MAX_LOGIN_FAILURES, MAX_SESSIONS, SESSION_TTL_HOURS,} from "./config";
+import {
+    getTrustProxyMode,
+    LOGIN_RATE_WINDOW_MINUTES,
+    MAX_LOGIN_FAILURES,
+    MAX_SESSIONS,
+    SESSION_TTL_HOURS,
+} from "./config";
 import {db} from "./db/connection";
 
 /**
@@ -14,11 +20,19 @@ const SESSION_TTL_MS = SESSION_TTL_HOURS * 60 * 60 * 1000;
 const RATE_WINDOW_MS = LOGIN_RATE_WINDOW_MINUTES * 60 * 1000;
 
 /**
+ * Maximum number of tracked per-IP rate-limit entries kept in memory simultaneously.
+ */
+const MAX_LOGIN_FAILURE_ENTRIES = 4096;
+
+/**
  * Resolves the client IP address for login rate limiting.
  *
  * @remarks
- * Proxy forwarding headers (`CF-Connecting-IP`, `X-Forwarded-For`, `X-Real-IP`) are only
- * consulted when `TRUST_PROXY=true`.
+ * - When `TRUST_PROXY` is unset or `"false"`, all forwarding headers are ignored.
+ * - When `TRUST_PROXY=true`, `X-Real-IP` is preferred and `X-Forwarded-For` is parsed from the
+ *   rightmost valid IP (preventing client-prepended header spoofing); `CF-Connecting-IP` is ignored.
+ * - When `TRUST_PROXY=cloudflare`, `CF-Connecting-IP` is checked first, then `X-Real-IP`, then
+ *   the rightmost valid IP in `X-Forwarded-For`.
  *
  * @param req - Incoming HTTP request.
  * @param rawPeerIp - Socket peer IP address provided by Bun's server, if available.
@@ -26,24 +40,28 @@ const RATE_WINDOW_MS = LOGIN_RATE_WINDOW_MINUTES * 60 * 1000;
  */
 export function resolveClientIp(req: Request, rawPeerIp?: string | null): string {
     const peerIp = (rawPeerIp ?? "").trim() || "local";
-    if (!getTrustProxy()) {
+    const mode = getTrustProxyMode();
+    if (mode === "off") {
         return peerIp;
     }
 
     const candidates: string[] = [];
-    const cfIp = req.headers.get("cf-connecting-ip");
-    if (cfIp) candidates.push(cfIp.trim());
-
-    const xff = req.headers.get("x-forwarded-for");
-    if (xff) {
-        for (const part of xff.split(",")) {
-            const trimmed = part.trim();
-            if (trimmed) candidates.push(trimmed);
-        }
+    if (mode === "cloudflare") {
+        const cfIp = req.headers.get("cf-connecting-ip");
+        if (cfIp) candidates.push(cfIp.trim());
     }
 
     const realIp = req.headers.get("x-real-ip");
     if (realIp) candidates.push(realIp.trim());
+
+    const xff = req.headers.get("x-forwarded-for");
+    if (xff) {
+        const parts = xff.split(",");
+        for (let i = parts.length - 1; i >= 0; i--) {
+            const trimmed = parts[i]?.trim();
+            if (trimmed) candidates.push(trimmed);
+        }
+    }
 
     for (const candidate of candidates) {
         if (isIP(candidate) !== 0) {
@@ -54,9 +72,19 @@ export function resolveClientIp(req: Request, rawPeerIp?: string | null): string
 }
 
 /**
- * In-memory map of SHA-256 session token hex digests to expiration timestamps, backed by SQLite `sessions`.
+ * Stored metadata for an active authenticated admin session.
  */
-const activeSessions = new Map<string, number>();
+interface SessionEntry {
+    /** Session expiration epoch timestamp in milliseconds. */
+    expiresAt: number;
+    /** SHA-256 hex digest of the `ADMIN_PASSWORD` active when the session was issued. */
+    pwHash: string;
+}
+
+/**
+ * In-memory map of SHA-256 session token hex digests to session metadata, backed by SQLite `sessions`.
+ */
+const activeSessions = new Map<string, SessionEntry>();
 
 /**
  * Per-IP failed login attempt counters and window reset timestamps.
@@ -73,7 +101,7 @@ const loginFailures = new Map<string, {
  * Prepared SQLite statement persisting or updating an active session digest.
  */
 const insertSessionStmt = db.prepare(
-    "INSERT OR REPLACE INTO sessions (digest, expires_at) VALUES (?, ?)",
+    "INSERT OR REPLACE INTO sessions (digest, expires_at, pw_hash) VALUES (?, ?, ?)",
 );
 
 // noinspection SqlResolve
@@ -95,15 +123,22 @@ const pruneSessionsStmt = db.prepare(
     pruneSessionsStmt.run(now);
     // noinspection SqlResolve
     const rows = db
-        .query("SELECT digest, expires_at FROM sessions WHERE expires_at > ? ORDER BY expires_at")
+        .query("SELECT digest, expires_at, pw_hash FROM sessions WHERE expires_at > ? ORDER BY expires_at")
         .all(now) as Array<{
         /** SHA-256 hex digest of the session token. */
         digest: string;
         /** Session expiration epoch timestamp in milliseconds. */
         expires_at: number;
+        /** SHA-256 hex digest of the password used to create the session. */
+        pw_hash: string;
     }>;
     for (const row of rows) {
-        activeSessions.set(row.digest, row.expires_at);
+        if (row.pw_hash) {
+            activeSessions.set(row.digest, {
+                expiresAt: row.expires_at,
+                pwHash: row.pw_hash,
+            });
+        }
     }
 }
 
@@ -150,18 +185,18 @@ function safeEqualText(a: string, b: string): boolean {
 /**
  * Removes expired entries from an in-memory session or rate-limit map.
  *
- * @param map - Map holding expiration timestamps or `{ resetAt }` records.
+ * @param map - Map holding {@link SessionEntry} or `{ resetAt }` records.
  * @param now - Current epoch timestamp in milliseconds.
  */
 function pruneExpired(
-    map: Map<string, number> | Map<string, {
+    map: Map<string, SessionEntry> | Map<string, {
         /** Expiration or window reset epoch timestamp in milliseconds. */
         resetAt: number;
     }>,
     now: number,
 ): void {
     for (const [key, val] of map) {
-        const expiresAt = typeof val === "number" ? val : val.resetAt;
+        const expiresAt = "expiresAt" in val ? val.expiresAt : val.resetAt;
         if (expiresAt <= now) {
             map.delete(key);
         }
@@ -191,6 +226,10 @@ export function getLoginRetryAfterSec(ip: string): number {
 /**
  * Records a failed login attempt for the given client IP address.
  *
+ * @remarks
+ * Prunes expired entries when exceeding 256 records and bounds active entries at
+ * {@link MAX_LOGIN_FAILURE_ENTRIES} by evicting the oldest IP entry.
+ *
  * @param ip - Resolved client IP address.
  */
 export function recordLoginFailure(ip: string): void {
@@ -200,6 +239,12 @@ export function recordLoginFailure(ip: string): void {
     }
     const entry = loginFailures.get(ip);
     if (!entry || entry.resetAt <= now) {
+        if (!entry && loginFailures.size >= MAX_LOGIN_FAILURE_ENTRIES) {
+            const oldestIp = loginFailures.keys().next().value;
+            if (oldestIp !== undefined) {
+                loginFailures.delete(oldestIp);
+            }
+        }
         loginFailures.set(ip, {count: 1, resetAt: now + RATE_WINDOW_MS});
         return;
     }
@@ -219,8 +264,9 @@ export function clearLoginFailures(ip: string): void {
  * Validates an admin password and issues a new persisted Bearer session token on success.
  *
  * @remarks
- * Enforces {@link MAX_SESSIONS} by evicting the oldest active session when full, and stores only
- * the SHA-256 digest of the generated 32-byte `base64url` token.
+ * Enforces {@link MAX_SESSIONS} by evicting the oldest active session when full, stores only
+ * the SHA-256 digest of the generated 32-byte `base64url` token, and binds the session to a
+ * SHA-256 digest of `ADMIN_PASSWORD` so password rotation invalidates existing sessions.
  *
  * @param password - Candidate password supplied in the login payload.
  * @returns A newly issued `base64url` Bearer token, or `null` if authentication fails or is misconfigured.
@@ -254,9 +300,10 @@ export function verifyAdminLogin(password: unknown): string | null {
 
     const token = randomBytes(32).toString("base64url");
     const digest = sha256Hex(token);
+    const pwHash = sha256Hex(configured);
     const expiresAt = now + SESSION_TTL_MS;
-    activeSessions.set(digest, expiresAt);
-    insertSessionStmt.run(digest, expiresAt);
+    activeSessions.set(digest, {expiresAt, pwHash});
+    insertSessionStmt.run(digest, expiresAt, pwHash);
     return token;
 }
 
@@ -276,18 +323,25 @@ function extractBearerToken(req: Request): string | null {
 /**
  * Verifies whether an incoming request carries a valid, non-expired admin Bearer token.
  *
+ * @remarks
+ * Rejects and purges sessions whose token has expired or whose recorded `pw_hash` no longer
+ * matches the currently configured `ADMIN_PASSWORD`.
+ *
  * @param req - Incoming HTTP request.
- * @returns `true` if the Bearer token matches an active non-expired session.
+ * @returns `true` if the Bearer token matches an active non-expired session for the current `ADMIN_PASSWORD`.
  */
 export function isAdminRequest(req: Request): boolean {
+    const configured = getConfiguredPassword();
+    if (!configured) return false;
+
     const token = extractBearerToken(req);
     if (!token) return false;
 
     const digest = sha256Hex(token);
-    const expiresAt = activeSessions.get(digest);
-    if (expiresAt === undefined) return false;
+    const entry = activeSessions.get(digest);
+    if (!entry) return false;
 
-    if (expiresAt <= Date.now()) {
+    if (entry.expiresAt <= Date.now() || !safeEqualText(entry.pwHash, sha256Hex(configured))) {
         activeSessions.delete(digest);
         deleteSessionStmt.run(digest);
         return false;

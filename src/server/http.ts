@@ -200,6 +200,105 @@ export function jsonError(
 }
 
 /**
+ * Discriminated result returned by {@link readJsonBody} for size-bounded JSON payloads.
+ */
+export type ReadJsonResult =
+    | {
+    /** Indicates successful reading and parsing within `maxBytes`. */
+    ok: true;
+    /** Parsed JSON value. */
+    data: unknown;
+}
+    | {
+    /** Indicates a size-limit or JSON parsing failure. */
+    ok: false;
+    /** `true` when the request body exceeded `maxBytes` (`413`), otherwise `false` (`400`). */
+    tooLarge: boolean;
+    /** Prebuilt `413` or `400` JSON error {@link Response}. */
+    response: Response;
+};
+
+/**
+ * Reads and parses a JSON request body while enforcing a strict byte ceiling.
+ *
+ * @param req - Incoming HTTP request.
+ * @param maxBytes - Maximum accepted request body size in bytes (defaults to `16 KiB`).
+ * @returns Parsed JSON data or a `413`/`400` error result without buffering oversized streams.
+ */
+export async function readJsonBody(
+    req: Request,
+    maxBytes = 16 * 1024,
+): Promise<ReadJsonResult> {
+    const contentLengthRaw = req.headers.get("content-length");
+    if (contentLengthRaw !== null) {
+        const contentLength = Number(contentLengthRaw);
+        if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+            return {
+                ok: false,
+                tooLarge: true,
+                response: jsonError("Request body too large", 413),
+            };
+        }
+    }
+
+    if (!req.body) {
+        return {
+            ok: false,
+            tooLarge: false,
+            response: jsonError("Invalid JSON body", 400),
+        };
+    }
+
+    const reader = req.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+
+    try {
+        while (true) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            if (value) {
+                total += value.byteLength;
+                if (total > maxBytes) {
+                    await reader.cancel().catch(() => {
+                    });
+                    return {
+                        ok: false,
+                        tooLarge: true,
+                        response: jsonError("Request body too large", 413),
+                    };
+                }
+                chunks.push(value);
+            }
+        }
+    } catch {
+        return {
+            ok: false,
+            tooLarge: false,
+            response: jsonError("Invalid JSON body", 400),
+        };
+    }
+
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+
+    try {
+        const text = new TextDecoder("utf-8", {fatal: true}).decode(merged);
+        return {ok: true, data: JSON.parse(text)};
+    } catch {
+        return {
+            ok: false,
+            tooLarge: false,
+            response: jsonError("Invalid JSON body", 400),
+        };
+    }
+}
+
+/**
  * Resolves and serves an allowlisted public static asset or production bundle.
  *
  * @param pathname - Request URL pathname.

@@ -6,14 +6,19 @@ import {
     revokeAdminSession,
     verifyAdminLogin,
 } from "../auth";
-import {jsonError} from "../http";
+import {jsonError, readJsonBody} from "../http";
+
+/**
+ * Maximum accepted JSON payload size in bytes for `POST /api/login`.
+ */
+const MAX_LOGIN_BODY_BYTES = 4 * 1024;
 
 /**
  * Handles `POST /api/login` by checking rate limits, verifying the admin password, and issuing a token.
  *
  * @param req - Incoming HTTP request with a JSON `{ password }` body.
  * @param clientIp - Resolved client IP address used for rate limiting.
- * @returns A `200` `{ token }` response, `401` on invalid credentials, or `429` with `Retry-After` when locked out.
+ * @returns A `200` `{ token }` response, `401` on invalid credentials, `413` on oversized payloads, or `429` with `Retry-After` when locked out.
  */
 export async function handleLogin(
     req: Request,
@@ -28,7 +33,17 @@ export async function handleLogin(
         );
     }
 
-    const body = (await req.json().catch(() => ({}))) as {
+    const parsed = await readJsonBody(req, MAX_LOGIN_BODY_BYTES);
+    if (!parsed.ok && parsed.tooLarge) {
+        return parsed.response;
+    }
+
+    const rawData = parsed.ok ? parsed.data : null;
+    const body = (
+        rawData && typeof rawData === "object" && !Array.isArray(rawData)
+            ? rawData
+            : {}
+    ) as {
         /** Candidate administrator password supplied in the JSON request body. */
         password?: unknown;
     };

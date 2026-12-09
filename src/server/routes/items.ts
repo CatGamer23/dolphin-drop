@@ -19,8 +19,13 @@ import {
     updateItemImages,
 } from "../db/mutations";
 import {getItemById, getStats, type ItemStats, queryItems} from "../db/queries";
-import {jsonError} from "../http";
+import {jsonError, readJsonBody} from "../http";
 import {deleteStoredImage, sanitizeImageName, saveCompressedImage,} from "../images";
+
+/**
+ * Maximum accepted JSON payload size in bytes for `PATCH /api/items/:id`.
+ */
+const MAX_PATCH_BODY_BYTES = 16 * 1024;
 
 /**
  * Allowed pattern for listing IDs in API route parameters (`1..64` URL-safe characters).
@@ -147,6 +152,9 @@ function getFormText(form: FormData, key: string, fallback = ""): string {
 /**
  * Validates and merges a partial `PATCH` JSON body against an existing {@link ItemRecord}.
  *
+ * @remarks
+ * Rejects non-string values for `title`, `location`, `description`, and `category` with `400`.
+ *
  * @param body - Parsed JSON request payload.
  * @param existing - Current persisted listing record.
  * @returns Validated {@link ItemUpdateFields}, or a `400` JSON error {@link Response}.
@@ -155,15 +163,21 @@ function parseItemUpdatePayload(
     body: Record<string, unknown>,
     existing: ItemRecord,
 ): ItemUpdateFields | Response {
+    if (
+        (body.title !== undefined && typeof body.title !== "string") ||
+        (body.location !== undefined && typeof body.location !== "string") ||
+        (body.description !== undefined && typeof body.description !== "string")
+    ) {
+        return jsonError("Title, location, and description must be strings", 400);
+    }
+
     const title =
-        body.title !== undefined ? String(body.title).trim() : existing.title;
+        body.title !== undefined ? body.title.trim() : existing.title;
     const location =
-        body.location !== undefined
-            ? String(body.location).trim()
-            : existing.location;
+        body.location !== undefined ? body.location.trim() : existing.location;
     const description =
         body.description !== undefined
-            ? String(body.description).trim()
+            ? body.description.trim()
             : existing.description;
 
     const validationErr = validateItemTextFields({
@@ -175,7 +189,10 @@ function parseItemUpdatePayload(
 
     let category = existing.category;
     if (body.category !== undefined) {
-        const nextCat = String(body.category).trim();
+        if (typeof body.category !== "string") {
+            return jsonError("Invalid category", 400);
+        }
+        const nextCat = body.category.trim();
         if (!ALLOWED_CATEGORIES.has(nextCat)) {
             return jsonError("Invalid category", 400);
         }
@@ -317,9 +334,12 @@ export async function handleCreateItem(req: Request): Promise<Response> {
 /**
  * Handles `PATCH /api/items/:id` (admin only) to update listing metadata or claim status.
  *
+ * @remarks
+ * Enforces {@link MAX_PATCH_BODY_BYTES} (`16 KiB`) before parsing JSON, returning `413` if exceeded.
+ *
  * @param req - Authenticated HTTP request with a JSON update payload.
  * @param id - Listing identifier from the route path.
- * @returns A JSON {@link Response} containing the updated {@link ItemRecord}, or an error response.
+ * @returns A JSON {@link Response} containing the updated {@link ItemRecord}, or a `400`/`401`/`404`/`413` error response.
  */
 export async function handleUpdateItem(
     req: Request,
@@ -332,15 +352,22 @@ export async function handleUpdateItem(
     const existing = findItemOrError(id);
     if (existing instanceof Response) return existing;
 
-    const body = (await req.json().catch(() => null)) as Record<
-        string,
-        unknown
-    > | null;
-    if (!body || typeof body !== "object") {
+    const parsedBody = await readJsonBody(req, MAX_PATCH_BODY_BYTES);
+    if (!parsedBody.ok) {
+        return parsedBody.response;
+    }
+    if (
+        !parsedBody.data ||
+        typeof parsedBody.data !== "object" ||
+        Array.isArray(parsedBody.data)
+    ) {
         return jsonError("Invalid JSON body", 400);
     }
 
-    const parsed = parseItemUpdatePayload(body, existing);
+    const parsed = parseItemUpdatePayload(
+        parsedBody.data as Record<string, unknown>,
+        existing,
+    );
     if (parsed instanceof Response) return parsed;
 
     updateItemById(existing.id, parsed);
@@ -431,6 +458,10 @@ export async function handleDeleteItemPhoto(
 /**
  * Handles `DELETE /api/items/:id` (admin only) to permanently remove a claimed listing after the delay window.
  *
+ * @remarks
+ * Fails closed with `409` if `status !== "Claimed"`, `claimed_at` is missing or unparseable, or
+ * the configured claim-to-delete delay has not yet elapsed.
+ *
  * @param req - Authenticated HTTP request.
  * @param id - Listing identifier from the route path.
  * @returns A `204` empty response on deletion, or `400`/`401`/`404`/`409` on validation or delay failure.
@@ -455,8 +486,14 @@ export async function handleDeleteItem(
 
     const delayMs = getClaimDeleteDelayMs();
     const claimedMs = Date.parse(existing.claimed_at);
+    if (!Number.isFinite(claimedMs)) {
+        return jsonError(
+            "Listing must be marked as Claimed before it can be removed.",
+            409,
+        );
+    }
     const unlockAtMs = claimedMs + delayMs;
-    if (Number.isFinite(claimedMs) && Date.now() < unlockAtMs) {
+    if (Date.now() < unlockAtMs) {
         const remaining = formatRemainingWait(unlockAtMs - Date.now());
         return Response.json(
             {

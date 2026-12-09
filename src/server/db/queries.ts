@@ -71,11 +71,21 @@ function pushLikeTerm(
 }
 
 /**
+ * Maximum number of FTS5 terms included in a single search query.
+ */
+const MAX_FTS_TERMS = 12;
+
+/**
+ * Maximum number of short-token `LIKE` clauses permitted per search query.
+ */
+const MAX_LIKE_TERMS = 8;
+
+/**
  * Builds SQL `FROM` and search filter predicates using FTS5 trigram matching and `LIKE` fallbacks.
  *
  * @remarks
  * Terms of 3 or more characters are combined into an FTS5 `MATCH` expression joined with `AND`,
- * while 1–2 character queries or tokens fall back to escaped `LIKE` clauses.
+ * while 1–2 character queries or tokens fall back to escaped `LIKE` clauses (capped to bound scan cost).
  *
  * @param q - Trimmed search query string.
  * @param conditions - Mutable list of SQL `WHERE` conditions to append to.
@@ -94,13 +104,18 @@ function buildSearchFilters(
         return "FROM items";
     }
 
-    const terms = q
-        .split(/\s+/)
-        .map((t) => t.trim())
-        .filter(Boolean);
+    const terms = Array.from(
+        new Set(
+            q
+                .split(/\s+/)
+                .map((t) => t.trim())
+                .filter(Boolean),
+        ),
+    );
 
     const ftsExpr = terms
         .filter((term) => term.length >= 3)
+        .slice(0, MAX_FTS_TERMS)
         .map((term) => `"${term.replace(/"/g, '""')}"`)
         .join(" AND ");
 
@@ -112,9 +127,12 @@ function buildSearchFilters(
         bindings.push(ftsExpr);
     }
 
+    let likeCount = 0;
     for (const term of terms) {
         if (term.length < 3) {
+            if (likeCount >= MAX_LIKE_TERMS) break;
             pushLikeTerm(term, conditions, bindings);
+            likeCount += 1;
         }
     }
 

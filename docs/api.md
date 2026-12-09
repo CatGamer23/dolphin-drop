@@ -5,8 +5,9 @@ Dolphin Drop exposes a JSON and multipart HTTP API served by `Bun.serve` in [`sr
 ## Authentication & Error Format
 
 - **Admin auth**: Send `Authorization: Bearer <token>` obtained from `POST /api/login`.
-- **Sessions**: Tokens are 32-byte random hex values; only their SHA-256 digests are persisted in SQLite (`sessions`
-  table) and cached in memory with a sliding/fixed TTL (`SESSION_TTL_HOURS`, default `12h`, up to `MAX_SESSIONS`).
+- **Sessions**: Tokens are 32-byte random `base64url` values; only their SHA-256 digests are persisted in SQLite
+  (`sessions` table) and cached in memory with a fixed TTL (`SESSION_TTL_HOURS`, default `12h`, up to `MAX_SESSIONS`).
+  Rotating or unsetting `ADMIN_PASSWORD` immediately invalidates existing sessions.
 - **Rate limiting**: `POST /api/login` locks out an IP after `MAX_LOGIN_FAILURES` (default `10`) within
   `LOGIN_RATE_WINDOW_MINUTES` (default `15`), returning `429` with a `Retry-After` header (in seconds).
 - **Errors**: JSON error responses return `{ "error": "<message>" }` with an appropriate `4xx` or `5xx` status code.
@@ -125,8 +126,9 @@ Request body (JSON):
 }
 ```
 
-- `200 OK`: `{ "token": "<hex-token>" }`
+- `200 OK`: `{ "token": "<base64url-token>" }`
 - `401 Unauthorized`: Invalid password or `ADMIN_PASSWORD` unset
+- `413 Payload Too Large`: JSON request body exceeds `4 KiB`
 - `429 Too Many Requests`: Rate limit exceeded (includes `Retry-After` header)
 
 ### `POST /api/items`
@@ -144,13 +146,13 @@ processed files in that batch are rolled back.
 
 ### `PATCH /api/items/:id`
 
-Accepts a partial JSON body with any combination of:
+Accepts a partial JSON body (up to `16 KiB`, returning `413` if exceeded) with any combination of:
 
-- `title`, `location`, `description`
-- `category` (must be in `CATEGORIES`)
+- `title`, `location`, `description` (must be strings when provided)
+- `category` (string matching one of `CATEGORIES`)
 - `status` (`"Unclaimed"` or `"Claimed"` — automatically sets or clears `claimed_at`)
 
-Returns `200 OK` with the updated item record.
+Returns `200 OK` with the updated item record, or `400` / `401` / `404` / `413` on validation or size errors.
 
 ### `POST /api/items/:id/photos`
 

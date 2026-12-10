@@ -26,6 +26,8 @@ function dolphinDrop() {
         totalItems: 0,
         /** Current one-based pagination index. */
         page: 1,
+        /** @type {string | null} Opaque keyset pagination cursor for the next page. */
+        nextCursor: null,
         /** Whether more pages are available from the server. */
         hasMore: false,
         /** Whether an initial or reset item fetch is currently in flight. */
@@ -138,6 +140,7 @@ function dolphinDrop() {
          */
         async init() {
             this.bindDom();
+            this.readFiltersFromUrl();
             this.bindEvents();
             this.syncThemeUi(false);
             this.syncAuthUi(false);
@@ -160,8 +163,21 @@ function dolphinDrop() {
                 this.validateSession(),
                 this.fetchItems(true),
                 this.fetchStats(),
-                this.openDeepLinkedItem(),
+                this.openDeepLinkedItem(true),
             ]);
+        },
+
+        /**
+         * Synchronizes modal and filter state with browser Back/Forward (`popstate`) navigation.
+         *
+         * @returns {Promise<void>}
+         */
+        async handlePopState() {
+            const filtersChanged = this.readFiltersFromUrl();
+            if (filtersChanged) {
+                await this.fetchItems(true);
+            }
+            await this.openDeepLinkedItem(true);
         },
 
         /**
@@ -189,11 +205,19 @@ function dolphinDrop() {
         applyPublicConfig(cfg) {
             if (Array.isArray(cfg.categories) && cfg.categories.length > 0) {
                 this.categories = cfg.categories;
-                this.draft.category = cfg.categories[0] ?? "Other";
+                if (!cfg.categories.includes(this.draft.category)) {
+                    this.draft.category = cfg.categories[0] ?? "Other";
+                }
+                if (this.category && !cfg.categories.includes(this.category)) {
+                    this.category = "";
+                }
                 if (this.dom) {
                     populateCategorySelect(this.dom.categoryFilter, this.categories, true);
                     populateCategorySelect(this.dom.createCategory, this.categories);
                     populateCategorySelect(this.dom.detailEditCategory, this.categories);
+                    if (this.dom.categoryFilter) {
+                        this.dom.categoryFilter.value = this.category;
+                    }
                 }
             }
             if (typeof cfg.maxFilesPerItem === "number" && cfg.maxFilesPerItem > 0) {
@@ -384,6 +408,8 @@ function dolphinDrop() {
                 detailAppendLabel: byId("detail-append-label"),
                 detailSlotsLeft: byId("detail-slots-left"),
                 detailAppendInput: byId("detail-append-input"),
+                detailAppendProgressWrap: byId("detail-append-progress-wrap"),
+                detailAppendProgressBar: byId("detail-append-progress-bar"),
                 detailAppendStatus: byId("detail-append-status"),
                 detailError: byId("detail-error"),
                 detailFullLink: byId("detail-full-link"),
@@ -585,6 +611,9 @@ function dolphinDrop() {
 
             window.addEventListener("keydown", (evt) => this.handleKeydown(evt));
             window.addEventListener("resize", () => this.syncThemeUi(false));
+            window.addEventListener("popstate", () => {
+                void this.handlePopState();
+            });
         },
 
         /**
@@ -873,10 +902,12 @@ function dolphinDrop() {
          */
         trapFocus(event, container) {
             if (!container?.querySelectorAll) return;
-            const focusables = Array.from(
-                container.querySelectorAll(
-                    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-                ),
+            const focusables = /** @type {HTMLElement[]} */ (
+                Array.from(
+                    container.querySelectorAll(
+                        'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+                    ),
+                )
             ).filter((el) => !el.hidden && !el.closest?.("[hidden]"));
             if (focusables.length === 0) {
                 event.preventDefault?.();

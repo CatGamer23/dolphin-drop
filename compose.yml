@@ -1,0 +1,18 @@
+services:
+  dolphin-drop:
+    build: .
+    container_name: dolphin-drop
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      PORT: 3000
+      DOLPHIN_ENV: prod
+      DOLPHIN_DATA_DIR: /data
+    volumes:
+      - dolphin_data:/data
+
+volumes:
+  dolphin_data:

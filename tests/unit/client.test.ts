@@ -1294,13 +1294,26 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             status = 201;
             /** Serialized JSON response body. */
             responseText = JSON.stringify(createdItem);
+            /** Captured request URL. */
+            requestUrl = "";
             /** Captured request headers. */
             headers: Record<string, string> = {};
 
             /**
-             * No-op `open` stub.
+             * Captures target URL and switches mock response for photo appends.
+             *
+             * @param _method - HTTP method.
+             * @param url - Request URL.
              */
-            open(): void {
+            open(_method: string, url = ""): void {
+                this.requestUrl = url;
+                if (url.endsWith("/photos")) {
+                    this.status = 200;
+                    this.responseText = JSON.stringify(appendedItem);
+                } else {
+                    this.status = 201;
+                    this.responseText = JSON.stringify(createdItem);
+                }
             }
 
             /**
@@ -1401,6 +1414,25 @@ describe("client HTML, CSS, vanilla JS, animations, and state logic", () => {
             expect(vm.selectedItem.images).toEqual(["u1.jpg", "u2.jpg", "u3.jpg"]);
             expect(vm.modalIndex).toBe(1);
             expect(vm.cardIndex(appendedItem)).toBe(0);
+            expect(vm.appendUploadProgress).toBe(0);
+
+            // Rejects unsupported MIME type and over-limit batch client-side
+            await vm.appendPhotosToSelected({
+                target: {
+                    files: [{name: "doc.pdf", type: "application/pdf", size: 512, lastModified: 4}],
+                    value: "fake",
+                },
+            });
+            expect(vm.errorMsg).toContain("Only JPEG, PNG, and WebP");
+
+            vm.maxPhotos = 3;
+            await vm.appendPhotosToSelected({
+                target: {
+                    files: [{name: "p4.jpg", type: "image/jpeg", size: 512, lastModified: 5}],
+                    value: "fake",
+                },
+            });
+            expect(vm.errorMsg).toContain("already has 3 photos");
         } finally {
             globalWithXhr.XMLHttpRequest = prevXhr;
         }

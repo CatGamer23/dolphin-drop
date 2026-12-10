@@ -153,6 +153,7 @@
                 <option value="newest">Newest First</option>
                 <option value="oldest">Oldest First</option>
                 <option value="most_photos">Most Photos</option>
+                <option value="relevance">Best Match</option>
             </select>
         </div>
 
@@ -389,7 +390,10 @@
                     + Add more photos (<span id="detail-slots-left"></span> slots left)
                 </span>
             </label>
-            <span class="muted-small" hidden id="detail-append-status">Uploading &amp; compressing...</span>
+            <div class="progress-wrap append-progress-wrap" hidden id="detail-append-progress-wrap">
+                <progress class="progress-bar" id="detail-append-progress-bar" max="100" value="0"></progress>
+                <span class="progress-label" id="detail-append-status">Uploading &amp; compressing...</span>
+            </div>
         </div>
 
         <p aria-live="polite" class="error-text" hidden id="detail-error" role="alert"></p>

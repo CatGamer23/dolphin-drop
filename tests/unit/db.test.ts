@@ -3,9 +3,12 @@ import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {CATEGORIES} from "../../src/server/config";
 import {db, type ItemRecord} from "../../src/server/db/connection";
 import {
+    appendItemPhotosAtomic,
     deleteItemById,
     insertItem,
     insertItemsBulk,
+    removeItemPhotoAtomic,
+    updateItemAtomic,
     updateItemById,
     updateItemImages,
 } from "../../src/server/db/mutations";
@@ -295,5 +298,209 @@ describe("database CRUD, FTS5 trigram search, pagination, and performance", () =
         expect(getStats().totalPhotos).toBe(2);
         updateItemImages("count-sync-1", ["1.jpg", "2.jpg", "3.jpg"]);
         expect(getStats().totalPhotos).toBe(3);
+    });
+
+    test("supports FTS5 relevance sorting, keyset cursor pagination without drift, and atomic photo mutations", () => {
+        clearItemsTable();
+
+        const baseMs = Date.parse("2026-12-01T00:00:00.000Z");
+        insertItemsBulk([
+            {
+                id: "rel-1",
+                title: "Campus Backpack",
+                category: "Bags & Bottles",
+                location: "Library",
+                description: "Contains a charger",
+                status: "Unclaimed",
+                claimed_at: null,
+                images: ["1.jpg"],
+                created_at: new Date(baseMs + 3000).toISOString(),
+            },
+            {
+                id: "rel-2",
+                title: "MacBook Charger",
+                category: "Electronics",
+                location: "Science Hall",
+                description: "Apple MacBook USB-C charger with MacBook cable",
+                status: "Unclaimed",
+                claimed_at: null,
+                images: ["1.jpg", "2.jpg"],
+                created_at: new Date(baseMs + 1000).toISOString(),
+            },
+            {
+                id: "rel-3",
+                title: "Silver Bottle",
+                category: "Bags & Bottles",
+                location: "Gym",
+                description: "Found near bleachers",
+                status: "Unclaimed",
+                claimed_at: null,
+                images: ["1.jpg", "2.jpg", "3.jpg"],
+                created_at: new Date(baseMs + 2000).toISOString(),
+            },
+        ]);
+
+        // Relevance sort ranks stronger FTS5 match first even if created earlier
+        const relRes = queryItems({q: "MacBook", sort: "relevance", limit: 10});
+        expect(relRes.items.map((x) => x.id)).toEqual(["rel-2"]);
+        expect(relRes.nextCursor).toBeNull();
+
+        // Short <3 char query with relevance sort falls back cleanly without error
+        const shortRel = queryItems({q: "a", sort: "relevance", limit: 10});
+        expect(shortRel.items.length).toBeGreaterThanOrEqual(1);
+
+        // Keyset cursor pagination across newest, oldest, and most_photos
+        for (const sort of ["newest", "oldest", "most_photos"] as const) {
+            const p1 = queryItems({sort, limit: 2});
+            expect(p1.items.length).toBe(2);
+            expect(p1.hasMore).toBe(true);
+            expect(p1.nextCursor).toBeString();
+
+            const p2 = queryItems({sort, limit: 2, cursor: p1.nextCursor!});
+            expect(p2.items.length).toBe(1);
+            expect(p2.hasMore).toBe(false);
+            expect(p2.nextCursor).toBeNull();
+
+            const combinedIds = [...p1.items, ...p2.items].map((x) => x.id);
+            const expectedOrder =
+                sort === "newest"
+                    ? ["rel-1", "rel-3", "rel-2"]
+                    : sort === "oldest"
+                        ? ["rel-2", "rel-3", "rel-1"]
+                        : ["rel-3", "rel-2", "rel-1"];
+            expect(combinedIds).toEqual(expectedOrder);
+        }
+
+        // Inserting a brand-new item mid-scroll does NOT duplicate rel-3 on the cursor page
+        const beforeInsert = queryItems({sort: "newest", limit: 1});
+        insertItem({
+            id: "rel-4",
+            title: "Newer Keys",
+            category: "Keys & Cards",
+            location: "Quad",
+            description: "Brass key",
+            status: "Unclaimed",
+            claimed_at: null,
+            images: [],
+            created_at: new Date(baseMs + 9000).toISOString(),
+        });
+        const afterInsertPage2 = queryItems({
+            sort: "newest",
+            limit: 2,
+            cursor: beforeInsert.nextCursor!,
+        });
+        expect(afterInsertPage2.items.map((x) => x.id)).toEqual(["rel-3", "rel-2"]);
+
+        // Malformed or mismatched cursor safely falls back to page 1
+        const badCursor = queryItems({sort: "newest", limit: 2, cursor: "not-valid!!"});
+        expect(badCursor.items.map((x) => x.id)).toEqual(["rel-4", "rel-1"]);
+
+        // Atomic photo mutations: append limit check, delete check, and permutation conflict
+        const appendOk = appendItemPhotosAtomic("rel-1", ["2.jpg"], 3);
+        expect(appendOk.ok).toBe(true);
+        if (appendOk.ok) expect(appendOk.record.images).toEqual(["1.jpg", "2.jpg"]);
+
+        const appendOver = appendItemPhotosAtomic("rel-1", ["3.jpg", "4.jpg"], 3);
+        expect(appendOver).toEqual({ok: false, reason: "limit", remaining: 1});
+
+        const appendMissing = appendItemPhotosAtomic("missing-id", ["x.jpg"], 3);
+        expect(appendMissing).toEqual({ok: false, reason: "not_found"});
+
+        const reorderOk = updateItemAtomic(
+            "rel-1",
+            (existing) => ({
+                ok: true,
+                fields: {
+                    title: existing.title,
+                    category: existing.category,
+                    location: existing.location,
+                    description: existing.description,
+                    status: existing.status,
+                    claimed_at: existing.claimed_at,
+                },
+            }),
+            ["2.jpg", "1.jpg"],
+        );
+        expect(reorderOk.ok).toBe(true);
+        if (reorderOk.ok) expect(reorderOk.record.images).toEqual(["2.jpg", "1.jpg"]);
+
+        const reorderConflict = updateItemAtomic(
+            "rel-1",
+            (existing) => ({
+                ok: true,
+                fields: {
+                    title: existing.title,
+                    category: existing.category,
+                    location: existing.location,
+                    description: existing.description,
+                    status: existing.status,
+                    claimed_at: existing.claimed_at,
+                },
+            }),
+            ["1.jpg", "stale-other.jpg"],
+        );
+        expect(reorderConflict).toEqual({ok: false, reason: "images_conflict"});
+
+        const removed = removeItemPhotoAtomic("rel-1", "2.jpg");
+        expect(removed.ok).toBe(true);
+        if (removed.ok) {
+            expect(removed.record.images).toEqual(["1.jpg"]);
+            expect(removed.unreferenced).toEqual([]);
+        }
+        const removedMissing = removeItemPhotoAtomic("rel-1", "2.jpg");
+        expect(removedMissing).toEqual({ok: false, reason: "photo_not_found"});
+
+        // Deterministic tie-breaking & cursor pagination when created_at and image_count match
+        clearItemsTable();
+        const sameTs = "2026-12-05T12:00:00.000Z";
+        insertItemsBulk([
+            {
+                id: "tie-a",
+                title: "Tie A",
+                category: "Other",
+                location: "Hall",
+                description: "Same ts",
+                status: "Unclaimed",
+                claimed_at: null,
+                images: ["1.jpg"],
+                created_at: sameTs,
+            },
+            {
+                id: "tie-b",
+                title: "Tie B",
+                category: "Other",
+                location: "Hall",
+                description: "Same ts",
+                status: "Unclaimed",
+                claimed_at: null,
+                images: ["1.jpg"],
+                created_at: sameTs,
+            },
+            {
+                id: "tie-c",
+                title: "Tie C",
+                category: "Other",
+                location: "Hall",
+                description: "Same ts",
+                status: "Unclaimed",
+                claimed_at: null,
+                images: ["1.jpg"],
+                created_at: sameTs,
+            },
+        ]);
+
+        for (const sort of ["newest", "most_photos"] as const) {
+            const c1 = queryItems({sort, limit: 2});
+            const c2 = queryItems({sort, limit: 2, cursor: c1.nextCursor!});
+            expect([...c1.items, ...c2.items].map((x) => x.id)).toEqual([
+                "tie-c",
+                "tie-b",
+                "tie-a",
+            ]);
+        }
+        // Mismatched cursor sort falls back safely to page 1
+        const newestCursor = queryItems({sort: "newest", limit: 1}).nextCursor!;
+        const mismatched = queryItems({sort: "oldest", limit: 2, cursor: newestCursor});
+        expect(mismatched.items.map((x) => x.id)).toEqual(["tie-a", "tie-b"]);
     });
 });

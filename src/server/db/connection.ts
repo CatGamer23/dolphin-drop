@@ -60,7 +60,7 @@ export interface ItemRow {
 /**
  * Supported sort orders for listing queries.
  */
-export type SortOrder = "newest" | "oldest" | "most_photos";
+export type SortOrder = "newest" | "oldest" | "most_photos" | "relevance";
 
 /**
  * Filter, sort, and pagination parameters accepted by {@link queryItems}.
@@ -78,6 +78,8 @@ export interface QueryItemsParams {
     page?: number;
     /** Maximum records per page (clamped to `1..100`). */
     limit?: number;
+    /** Opaque keyset pagination cursor returned by a previous {@link QueryItemsResult}. */
+    cursor?: string;
 }
 
 /**
@@ -96,6 +98,8 @@ export interface QueryItemsResult {
     totalPages: number;
     /** Whether additional pages exist beyond `page`. */
     hasMore: boolean;
+    /** Opaque keyset cursor for fetching the next page without `OFFSET` drift, or `null`. */
+    nextCursor: string | null;
     /** Query execution duration in milliseconds. */
     queryMs: number;
 }
@@ -148,6 +152,9 @@ db.run(
     "CREATE INDEX IF NOT EXISTS idx_items_created_at ON items(created_at DESC)",
 );
 db.run(
+    "CREATE INDEX IF NOT EXISTS idx_items_created_id ON items(created_at DESC, id DESC)",
+);
+db.run(
     "CREATE INDEX IF NOT EXISTS idx_items_category_created ON items(category, created_at DESC)",
 );
 db.run(
@@ -159,6 +166,10 @@ db.run(
 // noinspection SqlResolve
 db.run(
     "CREATE INDEX IF NOT EXISTS idx_items_image_count_created ON items(image_count DESC, created_at DESC)",
+);
+// noinspection SqlResolve
+db.run(
+    "CREATE INDEX IF NOT EXISTS idx_items_image_count_created_id ON items(image_count DESC, created_at DESC, id DESC)",
 );
 
 db.run(`

@@ -1,8 +1,4 @@
 /**
- * @param {ItemRecord} item
- * @returns {string}
- */
-/**
  * Computes a deterministic signature string for a listing card to detect DOM reconciliation changes.
  *
  * @param {ItemRecord} item - Listing record.
@@ -634,9 +630,88 @@ function gridMixin() {
         },
 
         /**
+         * Reads initial `q`, `category`, `status`, and `sort` filter values from `window.location.search`.
+         *
+         * @returns {boolean} `true` if any filter value differed from the current in-memory state.
+         */
+        readFiltersFromUrl() {
+            const loc = /** @type {Location | undefined} */ (window?.location);
+            const searchStr = loc?.search;
+            if (!searchStr) return false;
+            try {
+                const params = new URLSearchParams(searchStr);
+                const nextQ = (params.get("q") ?? "").slice(0, 120);
+                const nextCat = params.get("category") ?? "";
+                const rawStatus = params.get("status") ?? "";
+                const nextStatus =
+                    rawStatus === "Unclaimed" || rawStatus === "Claimed" ? rawStatus : "";
+                const rawSort = params.get("sort") ?? "";
+                const nextSort =
+                    rawSort === "oldest" ||
+                    rawSort === "most_photos" ||
+                    rawSort === "relevance"
+                        ? rawSort
+                        : "newest";
+
+                const changed =
+                    this.search !== nextQ ||
+                    this.category !== nextCat ||
+                    this.status !== nextStatus ||
+                    this.sort !== nextSort;
+
+                this.search = nextQ;
+                this.category = nextCat;
+                this.status = nextStatus;
+                this.sort = nextSort;
+
+                if (this.dom) {
+                    if (this.dom.searchInput) this.dom.searchInput.value = nextQ;
+                    if (this.dom.searchClearBtn) this.dom.searchClearBtn.hidden = nextQ.length === 0;
+                    if (this.dom.categoryFilter) this.dom.categoryFilter.value = nextCat;
+                    if (this.dom.statusFilter) this.dom.statusFilter.value = nextStatus;
+                    if (this.dom.sortSelect) this.dom.sortSelect.value = nextSort;
+                }
+                return changed;
+            } catch {
+                return false;
+            }
+        },
+
+        /**
+         * Synchronizes active filter/sort state (`q`, `category`, `status`, `sort`) to the URL query string.
+         *
+         * @returns {void}
+         */
+        syncUrlForFilters() {
+            const loc = /** @type {Location | undefined} */ (window?.location);
+            const href = loc?.href;
+            const replaceState = window?.history?.replaceState;
+            if (!href || typeof replaceState !== "function") return;
+            try {
+                const url = new URL(href);
+                const before = url.search;
+                const qTrim = this.search.trim();
+                if (qTrim) url.searchParams.set("q", qTrim);
+                else url.searchParams.delete("q");
+                if (this.category) url.searchParams.set("category", this.category);
+                else url.searchParams.delete("category");
+                if (this.status) url.searchParams.set("status", this.status);
+                else url.searchParams.delete("status");
+                if (this.sort && this.sort !== "newest") url.searchParams.set("sort", this.sort);
+                else url.searchParams.delete("sort");
+
+                if (url.search !== before) {
+                    replaceState.call(window.history, null, "", url.toString());
+                }
+            } catch {
+                // Ignore URL sync errors in restricted environments
+            }
+        },
+
+        /**
          * Fetches a page of listings matching the current search, filter, and sort state.
          *
-         * @param {boolean} [reset=true] - When `true`, aborts prior requests and resets to page `1`; otherwise appends the current `page`.
+         * @param {boolean} [reset=true] - When `true`, aborts prior requests and resets to page `1`; otherwise appends the next page/cursor.
          * @returns {Promise<void>}
          */
         async fetchItems(reset = true) {
@@ -645,7 +720,9 @@ function gridMixin() {
                 this.fetchController = new AbortController();
                 this.loading = true;
                 this.page = 1;
+                this.nextCursor = null;
                 this.fetchError = "";
+                this.syncUrlForFilters();
                 clearTimeout(this.searchingUiTimer);
                 if (this.hasLoadedOnce) {
                     this.searchingUiTimer = setTimeout(() => {
@@ -665,6 +742,9 @@ function gridMixin() {
                 page: String(this.page),
                 limit: String(this.pageSize || PAGE_SIZE),
             });
+            if (!reset && this.nextCursor) {
+                params.set("cursor", this.nextCursor);
+            }
 
             let aborted = false;
             try {
@@ -684,6 +764,7 @@ function gridMixin() {
 
                 this.totalItems = data.total;
                 this.hasMore = data.hasMore;
+                this.nextCursor = data.nextCursor ?? null;
                 this.queryMs = data.queryMs;
                 this.fetchError = "";
                 this.loading = false;

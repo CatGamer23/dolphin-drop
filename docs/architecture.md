@@ -12,8 +12,11 @@ dolphin-drop/
 ├── .github/workflows/ci.yml           # GitHub Actions CI workflow (typecheck + tests)
 ├── LICENSE                            # Apache License 2.0
 ├── NOTICE                             # Upstream attribution & institutional trademark notice
+├── Dockerfile                         # Production Bun container image with /health check
+├── compose.yml                        # Docker Compose service & persistent /data volume
 ├── package.json
 ├── tsconfig.json
+├── tsconfig.client.json               # Type-check JSDoc-annotated vanilla JS frontend scripts
 ├── bunfig.toml
 ├── .env.example
 ├── docs/
@@ -60,6 +63,7 @@ dolphin-drop/
 │       ├── config.ts                  # Environment, categories & directory resolution
 │       ├── http.ts                    # Security headers, static asset & JPEG serving
 │       ├── images.ts                  # Magic-byte validation, compression, thumbnails
+│       ├── maintenance.ts             # Orphan image cleanup, retention purge & CSV/JSON export
 │       ├── db/
 │       │   ├── connection.ts          # SQLite WAL, schema, FTS5 trigram index & triggers
 │       │   ├── queries.ts             # FTS5/LIKE search, pagination, stats, lookups
@@ -68,6 +72,7 @@ dolphin-drop/
 │           ├── auth.ts                # Login, session check & logout handlers
 │           └── items.ts               # Listings CRUD & batch photo upload handlers
 ├── scripts/
+│   ├── maintenance.ts                 # Maintenance, retention purge & export CLI
 │   ├── seed.ts                        # Seed CLI entrypoint
 │   └── seed/
 │       ├── data.ts                    # Campus locations & item templates
@@ -83,6 +88,7 @@ dolphin-drop/
     │   ├── db.test.ts
     │   ├── http-config.test.ts
     │   ├── images.test.ts
+    │   ├── maintenance.test.ts
     │   ├── pool.test.ts
     │   └── seed.test.ts
     └── integration/

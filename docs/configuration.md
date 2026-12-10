@@ -119,6 +119,41 @@ Available flags:
 
 ---
 
+## Maintenance, Exports & Docker Deployment
+
+### Maintenance & Export CLI
+
+[`scripts/maintenance.ts`](../scripts/maintenance.ts) provides safe cleanup, retention enforcement, and record exports:
+
+```sh
+# Preview orphaned image files older than 5 minutes
+bun run maintenance -- --cleanup-orphans --dry-run
+
+# Delete orphaned image/thumbnail files in data/prod/
+bun run maintenance -- --cleanup-orphans --env=prod
+
+# Purge Claimed listings older than 30 days (always enforces CLAIM_DELETE_DELAY_HOURS floor)
+bun run maintenance -- --purge-claimed --days=30 --env=prod
+
+# Export listings to CSV (with formula-injection protection) or JSON
+bun run maintenance -- --export-csv --status=Unclaimed --out=unclaimed.csv
+bun run maintenance -- --export-json --out=listings.json
+```
+
+### Docker Compose
+
+Run Dolphin Drop in a non-root container with persistent SQLite and upload storage via [`Dockerfile`](../Dockerfile)
+and [`compose.yml`](../compose.yml):
+
+```sh
+docker compose up -d --build
+```
+
+The container exposes port `3000` (mapped to `${PORT:-3000}`), persists `/data` in a named volume
+(`DOLPHIN_DATA_DIR=/data`), and configures a `HEALTHCHECK` against `GET /health`.
+
+---
+
 ## Adapting for Another Campus
 
 To deploy Dolphin Drop for another college, university, or organization:

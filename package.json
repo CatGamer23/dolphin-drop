@@ -10,8 +10,9 @@
     "start": "bun src/index.ts",
     "start:test": "DOLPHIN_ENV=test bun src/index.ts",
     "seed": "bun scripts/seed.ts",
+    "maintenance": "bun scripts/maintenance.ts",
     "test": "bun test",
-    "typecheck": "bun x tsc --noEmit",
+    "typecheck": "bun x tsc --noEmit && bun x tsc -p tsconfig.client.json",
     "check": "bun run typecheck && bun test"
   },
   "dependencies": {

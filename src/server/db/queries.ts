@@ -21,7 +21,7 @@ const LIKE_CONDITION =
  * @param raw - Raw `images_json` column value.
  * @returns An array of string filenames, or an empty array when invalid or non-array.
  */
-function parseImagesJson(raw: string): string[] {
+export function parseImagesJson(raw: string): string[] {
     if (!raw || raw === "[]") return [];
     try {
         const parsed = JSON.parse(raw);
@@ -39,7 +39,7 @@ function parseImagesJson(raw: string): string[] {
  * @param row - Database row from the `items` table.
  * @returns The hydrated listing record with parsed `images` array.
  */
-function toRecord(row: ItemRow): ItemRecord {
+export function toRecord(row: ItemRow): ItemRecord {
     return {
         id: row.id,
         title: row.title,
@@ -81,6 +81,111 @@ const MAX_FTS_TERMS = 12;
 const MAX_LIKE_TERMS = 8;
 
 /**
+ * Search filter metadata produced by {@link buildSearchFilters}.
+ */
+interface SearchFilterResult {
+    /** SQL `FROM` clause (`"FROM items"` or an `INNER JOIN` with `items_fts`). */
+    fromClause: string;
+    /** Whether `items_fts` is joined and `bm25(items_fts)` is available for relevance sorting. */
+    hasFts: boolean;
+}
+
+/**
+ * Keyset pagination cursor payload encoded as base64url JSON.
+ */
+interface KeysetCursor {
+    /** Sort mode this cursor was issued for. */
+    s: "newest" | "oldest" | "most_photos";
+    /** Last row's `created_at` timestamp. */
+    c: string;
+    /** Last row's `id`. */
+    i: string;
+    /** Last row's `image_count` (present for `"most_photos"`). */
+    n?: number;
+}
+
+/**
+ * Encodes a keyset pagination cursor for the last item on a page.
+ *
+ * @param sort - Active sort order.
+ * @param item - Last {@link ItemRecord} returned on the current page.
+ * @returns Opaque base64url cursor string, or `null` for non-keyset sorts (`"relevance"`).
+ */
+function encodeCursor(sort: SortOrder, item: ItemRecord): string | null {
+    if (sort === "relevance") return null;
+    const payload: KeysetCursor =
+        sort === "most_photos"
+            ? {s: sort, c: item.created_at, i: item.id, n: item.images.length}
+            : {s: sort, c: item.created_at, i: item.id};
+    return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+}
+
+/**
+ * Decodes and validates an opaque keyset pagination cursor against the active `sort` order.
+ *
+ * @param raw - Raw `cursor` query parameter.
+ * @param sort - Active sort order.
+ * @returns Validated {@link KeysetCursor}, or `null` if invalid or mismatched.
+ */
+function decodeCursor(raw: string | undefined, sort: SortOrder): KeysetCursor | null {
+    if (!raw || raw.length > 512 || sort === "relevance") return null;
+    try {
+        const parsed = JSON.parse(
+            Buffer.from(raw, "base64url").toString("utf8"),
+        ) as Partial<KeysetCursor> | null;
+        if (
+            !parsed ||
+            typeof parsed !== "object" ||
+            parsed.s !== sort ||
+            typeof parsed.c !== "string" ||
+            !parsed.c ||
+            typeof parsed.i !== "string" ||
+            !parsed.i
+        ) {
+            return null;
+        }
+        if (
+            sort === "most_photos" &&
+            (typeof parsed.n !== "number" || !Number.isInteger(parsed.n) || parsed.n < 0)
+        ) {
+            return null;
+        }
+        return parsed as KeysetCursor;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Appends keyset seek predicates to `conditions` and `bindings` for deterministic cursor pagination.
+ *
+ * @param cursor - Validated keyset cursor.
+ * @param conditions - Mutable SQL `WHERE` conditions array.
+ * @param bindings - Mutable SQL parameter bindings array.
+ */
+function applyKeysetCursor(
+    cursor: KeysetCursor,
+    conditions: string[],
+    bindings: (string | number)[],
+): void {
+    if (cursor.s === "newest") {
+        conditions.push("(items.created_at < ? OR (items.created_at = ? AND items.id < ?))");
+        bindings.push(cursor.c, cursor.c, cursor.i);
+        return;
+    }
+    if (cursor.s === "oldest") {
+        conditions.push("(items.created_at > ? OR (items.created_at = ? AND items.id > ?))");
+        bindings.push(cursor.c, cursor.c, cursor.i);
+        return;
+    }
+    const count = cursor.n ?? 0;
+    conditions.push(
+        "(items.image_count < ? OR (items.image_count = ? AND (items.created_at < ? OR (items.created_at = ? AND items.id < ?))))",
+    );
+    bindings.push(count, count, cursor.c, cursor.c, cursor.i);
+}
+
+/**
  * Builds SQL `FROM` and search filter predicates using FTS5 trigram matching and `LIKE` fallbacks.
  *
  * @remarks
@@ -90,18 +195,18 @@ const MAX_LIKE_TERMS = 8;
  * @param q - Trimmed search query string.
  * @param conditions - Mutable list of SQL `WHERE` conditions to append to.
  * @param bindings - Mutable list of SQL parameter bindings to append to.
- * @returns The SQL `FROM` clause (`"FROM items"` or an `INNER JOIN` with `items_fts`).
+ * @returns The SQL `FROM` clause and whether `items_fts` is joined.
  */
 function buildSearchFilters(
     q: string,
     conditions: string[],
     bindings: (string | number)[],
-): string {
-    if (q.length === 0) return "FROM items";
+): SearchFilterResult {
+    if (q.length === 0) return {fromClause: "FROM items", hasFts: false};
 
     if (q.length < 3) {
         pushLikeTerm(q, conditions, bindings);
-        return "FROM items";
+        return {fromClause: "FROM items", hasFts: false};
     }
 
     const terms = Array.from(
@@ -120,11 +225,13 @@ function buildSearchFilters(
         .join(" AND ");
 
     let fromClause = "FROM items";
+    let hasFts = false;
     if (ftsExpr) {
         fromClause =
             "FROM items INNER JOIN items_fts ON items.rowid = items_fts.rowid";
         conditions.push("items_fts MATCH ?");
         bindings.push(ftsExpr);
+        hasFts = true;
     }
 
     let likeCount = 0;
@@ -136,11 +243,11 @@ function buildSearchFilters(
         }
     }
 
-    return fromClause;
+    return {fromClause, hasFts};
 }
 
 /**
- * Queries listings from SQLite with optional full-text search, filters, sorting, and pagination.
+ * Queries listings from SQLite with optional full-text search, filters, sorting, and offset/cursor pagination.
  *
  * @param params - Query filter, sort, and pagination options.
  * @returns A {@link QueryItemsResult} containing the matching page of items and timing metadata.
@@ -154,7 +261,9 @@ export function queryItems(params: QueryItemsParams = {}): QueryItemsResult {
             ? params.status
             : "";
     const sort: SortOrder =
-        params.sort === "oldest" || params.sort === "most_photos"
+        params.sort === "oldest" ||
+        params.sort === "most_photos" ||
+        params.sort === "relevance"
             ? params.sort
             : "newest";
     const limit = Math.max(1, Math.min(100, Math.floor(params.limit || PAGE_SIZE)));
@@ -173,16 +282,18 @@ export function queryItems(params: QueryItemsParams = {}): QueryItemsResult {
         bindings.push(status);
     }
 
-    const fromClause = buildSearchFilters(q, conditions, bindings);
+    const {fromClause, hasFts} = buildSearchFilters(q, conditions, bindings);
     const whereClause =
         conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
     const orderBy =
         sort === "oldest"
-            ? "ORDER BY items.created_at ASC"
+            ? "ORDER BY items.created_at ASC, items.id ASC"
             : sort === "most_photos"
-                ? "ORDER BY items.image_count DESC, items.created_at DESC"
-                : "ORDER BY items.created_at DESC";
+                ? "ORDER BY items.image_count DESC, items.created_at DESC, items.id DESC"
+                : sort === "relevance" && hasFts
+                    ? "ORDER BY bm25(items_fts) ASC, items.created_at DESC, items.id DESC"
+                    : "ORDER BY items.created_at DESC, items.id DESC";
 
     let total: number;
     if (conditions.length === 0) {
@@ -197,23 +308,50 @@ export function queryItems(params: QueryItemsParams = {}): QueryItemsResult {
         total = countRow?.count ?? 0;
     }
     const totalPages = Math.max(1, Math.ceil(total / limit));
-    const page = Math.min(requestedPage, totalPages);
-    const offset = (page - 1) * limit;
+    const cursor = decodeCursor(params.cursor, sort);
 
-    const rows = db
-        .query(
-            `SELECT items.* ${fromClause} ${whereClause} ${orderBy} LIMIT ? OFFSET ?`,
-        )
-        .all(...bindings, limit, offset) as ItemRow[];
+    let items: ItemRecord[];
+    let hasMore: boolean;
+    let page: number;
+
+    if (cursor) {
+        const cursorConditions = [...conditions];
+        const cursorBindings = [...bindings];
+        applyKeysetCursor(cursor, cursorConditions, cursorBindings);
+        const cursorWhere = `WHERE ${cursorConditions.join(" AND ")}`;
+        const rows = db
+            .query(
+                `SELECT items.* ${fromClause} ${cursorWhere} ${orderBy} LIMIT ?`,
+            )
+            .all(...cursorBindings, limit + 1) as ItemRow[];
+        hasMore = rows.length > limit;
+        items = (hasMore ? rows.slice(0, limit) : rows).map(toRecord);
+        page = Math.min(requestedPage, totalPages);
+    } else {
+        page = Math.min(requestedPage, totalPages);
+        const offset = (page - 1) * limit;
+        const rows = db
+            .query(
+                `SELECT items.* ${fromClause} ${whereClause} ${orderBy} LIMIT ? OFFSET ?`,
+            )
+            .all(...bindings, limit, offset) as ItemRow[];
+        items = rows.map(toRecord);
+        hasMore = page < totalPages;
+    }
+
+    const lastItem = items[items.length - 1];
+    const nextCursor =
+        hasMore && lastItem ? encodeCursor(sort, lastItem) : null;
 
     const queryMs = Number((performance.now() - start).toFixed(2));
     return {
-        items: rows.map(toRecord),
+        items,
         total,
         page,
         limit,
         totalPages,
-        hasMore: page < totalPages,
+        hasMore,
+        nextCursor,
         queryMs,
     };
 }

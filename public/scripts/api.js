@@ -41,6 +41,8 @@
  * @typedef {Object} StatsResponse
  * @property {number} totalItems - Total number of listings.
  * @property {number} totalPhotos - Total number of photos across all listings.
+ * @property {number} [claimedItems] - Total number of claimed listings.
+ * @property {number} [unclaimedItems] - Total number of unclaimed listings.
  * @property {Record<string, number>} categories - Per-category listing counts.
  */
 
@@ -54,6 +56,7 @@
  * @property {number} limit - Effective page size.
  * @property {number} totalPages - Total available pages.
  * @property {boolean} hasMore - Whether more pages exist.
+ * @property {string | null} [nextCursor] - Opaque keyset pagination cursor for the next page.
  * @property {number} queryMs - Server query time in milliseconds.
  */
 

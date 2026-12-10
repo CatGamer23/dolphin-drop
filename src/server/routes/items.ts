@@ -11,12 +11,12 @@ import {
 } from "../config";
 import type {ItemRecord, ItemStatus, QueryItemsResult, SortOrder} from "../db/connection";
 import {
+    appendItemPhotosAtomic,
     deleteItemAtomic,
     insertItem,
     type ItemUpdateFields,
     removeItemPhotoAtomic,
-    updateItemById,
-    updateItemImages,
+    updateItemAtomic,
 } from "../db/mutations";
 import {getItemById, getStats, type ItemStats, queryItems} from "../db/queries";
 import {jsonError, readJsonBody} from "../http";
@@ -247,7 +247,7 @@ export function handleGetStats(): Response {
 /**
  * Handles `GET /api/items` by querying paginated, filtered, and sorted listings.
  *
- * @param url - Parsed request URL carrying `q`, `category`, `status`, `sort`, `page`, and `limit` query params.
+ * @param url - Parsed request URL carrying `q`, `category`, `status`, `sort`, `page`, `cursor`, and `limit` query params.
  * @returns A JSON {@link Response} containing {@link QueryItemsResult}.
  */
 export function handleGetItems(url: URL): Response {
@@ -259,10 +259,17 @@ export function handleGetItems(url: URL): Response {
         rawStatus === "Unclaimed" || rawStatus === "Claimed" ? rawStatus : "";
     const rawSort = url.searchParams.get("sort") ?? "";
     const sort: SortOrder =
-        rawSort === "oldest" || rawSort === "most_photos" ? rawSort : "newest";
+        rawSort === "oldest" ||
+        rawSort === "most_photos" ||
+        rawSort === "relevance"
+            ? rawSort
+            : "newest";
     const page = Number(url.searchParams.get("page") ?? 1);
     const limit = Number(url.searchParams.get("limit") ?? PAGE_SIZE);
-    return Response.json(queryItems({q, category, status, sort, page, limit}));
+    const cursor = url.searchParams.get("cursor") ?? undefined;
+    return Response.json(
+        queryItems({q, category, status, sort, page, limit, cursor}),
+    );
 }
 
 /**
@@ -332,14 +339,15 @@ export async function handleCreateItem(req: Request): Promise<Response> {
 }
 
 /**
- * Handles `PATCH /api/items/:id` (admin only) to update listing metadata or claim status.
+ * Handles `PATCH /api/items/:id` (admin only) to atomically update listing metadata, claim status, or photo order.
  *
  * @remarks
- * Enforces {@link MAX_PATCH_BODY_BYTES} (`16 KiB`) before parsing JSON, returning `413` if exceeded.
+ * Enforces {@link MAX_PATCH_BODY_BYTES} (`16 KiB`) before parsing JSON, returning `413` if exceeded,
+ * and validates `images` permutations inside a transaction (`409` on concurrent photo changes).
  *
  * @param req - Authenticated HTTP request with a JSON update payload.
  * @param id - Listing identifier from the route path.
- * @returns A JSON {@link Response} containing the updated {@link ItemRecord}, or a `400`/`401`/`404`/`413` error response.
+ * @returns A JSON {@link Response} containing the updated {@link ItemRecord}, or a `400`/`401`/`404`/`409`/`413` error response.
  */
 export async function handleUpdateItem(
     req: Request,
@@ -348,9 +356,9 @@ export async function handleUpdateItem(
     if (!isAdminRequest(req)) {
         return jsonError("Unauthorized", 401);
     }
-
-    const existing = findItemOrError(id);
-    if (existing instanceof Response) return existing;
+    if (!SAFE_ITEM_ID.test(id)) {
+        return jsonError("Invalid item ID", 400);
+    }
 
     const parsedBody = await readJsonBody(req, MAX_PATCH_BODY_BYTES);
     if (!parsedBody.ok) {
@@ -364,18 +372,54 @@ export async function handleUpdateItem(
         return jsonError("Invalid JSON body", 400);
     }
 
-    const parsed = parseItemUpdatePayload(
-        parsedBody.data as Record<string, unknown>,
-        existing,
-    );
-    if (parsed instanceof Response) return parsed;
+    const body = parsedBody.data as Record<string, unknown>;
+    let nextImagesOrder: string[] | undefined;
+    if (body.images !== undefined) {
+        if (
+            !Array.isArray(body.images) ||
+            body.images.length > MAX_FILES_PER_ITEM ||
+            !body.images.every(
+                (name): name is string =>
+                    typeof name === "string" && sanitizeImageName(name) === name,
+            )
+        ) {
+            return jsonError("Images must be a valid array of photo filenames", 400);
+        }
+        nextImagesOrder = body.images;
+    }
 
-    updateItemById(existing.id, parsed);
-    return Response.json({...existing, ...parsed});
+    const result = updateItemAtomic(
+        id,
+        (existing) => {
+            const parsed = parseItemUpdatePayload(body, existing);
+            if (parsed instanceof Response) {
+                return {ok: false, error: parsed};
+            }
+            return {ok: true, fields: parsed};
+        },
+        nextImagesOrder,
+    );
+
+    if (!result.ok) {
+        if (result.reason === "not_found") return jsonError("Not found", 404);
+        if (result.reason === "images_conflict") {
+            return jsonError(
+                "Photos changed or do not match the listing — please refresh and try again.",
+                409,
+            );
+        }
+        if (result.reason === "validation") return result.error;
+        return jsonError("Update failed", 400);
+    }
+    return Response.json(result.record);
 }
 
 /**
- * Handles `POST /api/items/:id/photos` (admin only) to append photos to an existing listing.
+ * Handles `POST /api/items/:id/photos` (admin only) to atomically append photos to an existing listing.
+ *
+ * @remarks
+ * Processes uploads concurrently via {@link processPhotoBatch} and commits via {@link appendItemPhotosAtomic},
+ * cleaning up newly written files on disk if the listing was concurrently deleted or reached capacity.
  *
  * @param req - Authenticated `multipart/form-data` HTTP request with `"photos"` files.
  * @param id - Listing identifier from the route path.
@@ -415,9 +459,24 @@ export async function handleAddItemPhotos(
         }
 
         const added = await processPhotoBatch(validFiles);
-        const updatedImages = [...existing.images, ...added];
-        updateItemImages(existing.id, updatedImages);
-        return Response.json({...existing, images: updatedImages});
+        const committed = appendItemPhotosAtomic(
+            existing.id,
+            added,
+            MAX_FILES_PER_ITEM,
+        );
+        if (!committed.ok) {
+            await Promise.all(added.map((name) => deleteStoredImage(name)));
+            if (committed.reason === "not_found") {
+                return jsonError("Not found", 404);
+            }
+            return jsonError(
+                committed.remaining <= 0
+                    ? `Listing already has ${MAX_FILES_PER_ITEM} photos`
+                    : `You can add up to ${committed.remaining} more photo${committed.remaining === 1 ? "" : "s"} to this listing`,
+                400,
+            );
+        }
+        return Response.json(committed.record);
     } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Upload failed";
         return jsonError(message, 400);
@@ -440,19 +499,25 @@ export async function handleDeleteItemPhoto(
     if (!isAdminRequest(req)) {
         return jsonError("Unauthorized", 401);
     }
-
-    const existing = findItemOrError(id);
-    if (existing instanceof Response) return existing;
+    if (!SAFE_ITEM_ID.test(id)) {
+        return jsonError("Invalid item ID", 400);
+    }
 
     const safeName = sanitizeImageName(rawFilename);
-    if (!safeName || !existing.images.includes(safeName)) {
+    if (!safeName) {
         return jsonError("Photo not found", 404);
     }
 
-    const updatedImages = existing.images.filter((img) => img !== safeName);
-    const unreferenced = removeItemPhotoAtomic(existing.id, updatedImages, safeName);
-    await Promise.all(unreferenced.map((name) => deleteStoredImage(name)));
-    return Response.json({...existing, images: updatedImages});
+    const removed = removeItemPhotoAtomic(id, safeName);
+    if (!removed.ok) {
+        return jsonError(
+            removed.reason === "not_found" ? "Not found" : "Photo not found",
+            404,
+        );
+    }
+
+    await Promise.all(removed.unreferenced.map((name) => deleteStoredImage(name)));
+    return Response.json(removed.record);
 }
 
 /**

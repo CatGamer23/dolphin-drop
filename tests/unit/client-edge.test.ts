@@ -1111,4 +1111,191 @@ describe("client edge cases, helpers, error paths, and gallery controls", () => 
             (globalThis as Record<string, unknown>).OffscreenCanvas = prevOffscreenCanvas;
         }
     });
+
+    test("supports photo reordering, URL filter sync, popstate navigation, cursor loadMore, and custom default categories", async () => {
+        const patchBodies: Array<Record<string, unknown>> = [];
+        const fetchedUrls: string[] = [];
+        const pushCalls: string[] = [];
+
+        const itemA = {
+            id: "nav-1",
+            title: "Blue Scarf",
+            category: "Apparel",
+            location: "Hall",
+            description: "Wool scarf",
+            status: "Unclaimed",
+            claimed_at: null,
+            images: ["a.jpg", "b.jpg", "c.jpg"],
+            created_at: "2026-12-01T10:00:00.000Z",
+        };
+
+        const {vm, mockWindow} = createHarness(
+            async (url: string, init?: RequestInit) => {
+                fetchedUrls.push(url);
+                if (url === "/api/items/nav-1" && init?.method === "PATCH") {
+                    const parsed = JSON.parse(String(init.body)) as Record<string, unknown>;
+                    patchBodies.push(parsed);
+                    return Response.json({...itemA, images: parsed.images});
+                }
+                if (url === "/api/items/nav-1") {
+                    return Response.json(itemA);
+                }
+                return Response.json({
+                    items: [itemA],
+                    total: 2,
+                    page: 1,
+                    limit: 36,
+                    totalPages: 2,
+                    hasMore: true,
+                    nextCursor: "cur-abc",
+                    queryMs: 0.4,
+                });
+            },
+            {
+                reducedMotion: true,
+                href: "http://localhost:3000/?q=scarf&category=Apparel&status=Unclaimed&sort=relevance",
+                search: "?q=scarf&category=Apparel&status=Unclaimed&sort=relevance",
+            },
+        );
+
+        mockWindow.history.pushState = (_s: unknown, _t: string, nextUrl: string) => {
+            const u = new URL(nextUrl);
+            mockWindow.location.href = u.toString();
+            mockWindow.location.search = u.search;
+            pushCalls.push(u.search);
+        };
+
+        // 1. Custom categories update draft.category when "Electronics" is absent
+        vm.applyPublicConfig({categories: ["Apparel", "Misc"]});
+        expect(vm.draft.category).toBe("Apparel");
+
+        // 2. readFiltersFromUrl populates search/category/status/sort and preserves them in URL
+        expect(vm.readFiltersFromUrl()).toBe(true);
+        expect(vm.search).toBe("scarf");
+        expect(vm.category).toBe("Apparel");
+        expect(vm.status).toBe("Unclaimed");
+        expect(vm.sort).toBe("relevance");
+
+        await vm.fetchItems(true);
+        expect(vm.nextCursor).toBe("cur-abc");
+        await vm.loadMore();
+        expect(fetchedUrls.some((u) => u.includes("cursor=cur-abc"))).toBe(true);
+
+        // 3. openItem pushes ?item=nav-1 while preserving filter params; popstate closes/reopens modal
+        vm.openItem(itemA);
+        expect(vm.modalOpen).toBe(true);
+        expect(pushCalls[0]).toContain("item=nav-1");
+        expect(pushCalls[0]).toContain("q=scarf");
+        expect(pushCalls[0]).toContain("sort=relevance");
+
+        // Simulate browser Back removing ?item=
+        mockWindow.location.href = "http://localhost:3000/?q=scarf&category=Apparel&status=Unclaimed&sort=relevance";
+        mockWindow.location.search = "?q=scarf&category=Apparel&status=Unclaimed&sort=relevance";
+        await vm.handlePopState();
+        expect(vm.modalOpen).toBe(false);
+
+        // Simulate browser Forward restoring ?item=nav-1
+        mockWindow.location.href = "http://localhost:3000/?q=scarf&category=Apparel&status=Unclaimed&sort=relevance&item=nav-1";
+        mockWindow.location.search = "?q=scarf&category=Apparel&status=Unclaimed&sort=relevance&item=nav-1";
+        await vm.handlePopState();
+        expect(vm.modalOpen).toBe(true);
+        expect(vm.selectedItem?.id).toBe("nav-1");
+
+        // 4. moveSelectedPhoto reorders images via PATCH and keeps modalIndex tracking active photo
+        vm.token = "admin-tok";
+        vm.modalIndex = 1; // "b.jpg"
+        await vm.moveSelectedPhoto(1, -1); // Move "b.jpg" from index 1 -> 0
+        expect(patchBodies[0]).toEqual({images: ["b.jpg", "a.jpg", "c.jpg"]});
+        expect(vm.selectedItem.images).toEqual(["b.jpg", "a.jpg", "c.jpg"]);
+        expect(vm.modalIndex).toBe(0);
+
+        // Out-of-bounds moveSelectedPhoto is a no-op
+        await vm.moveSelectedPhoto(0, -1);
+        await vm.moveSelectedPhoto(2, 1);
+        expect(patchBodies.length).toBe(1);
+
+        // Detail modal thumbnail strip renders move-left/right buttons when authenticated with >1 photo
+        vm.dom = {
+            skeletonGrid: makeStubEl("section"),
+            gridStage: makeStubEl("div"),
+            emptyState: makeStubEl("section"),
+            emptySearchIcon: makeStubEl("svg"),
+            emptyBoxIcon: makeStubEl("svg"),
+            emptyTitle: makeStubEl("h2"),
+            emptyBody: makeStubEl("p"),
+            emptyClearBtn: makeStubEl("button"),
+            itemsGrid: makeStubEl("section"),
+            loadingLabel: makeStubEl("span"),
+            statsCounts: makeStubEl("span"),
+            shownCount: makeStubEl("strong"),
+            totalCount: makeStubEl("strong"),
+            queryMsPill: makeStubEl("span"),
+            totalPhotosPill: makeStubEl("span"),
+            resetFiltersBtn: makeStubEl("button"),
+            loadMoreWrap: makeStubEl("div"),
+            loadMoreBtn: makeStubEl("button"),
+            searchInput: makeStubEl("input"),
+            searchClearBtn: makeStubEl("button"),
+            categoryFilter: makeStubEl("select"),
+            statusFilter: makeStubEl("select"),
+            sortSelect: makeStubEl("select"),
+            detailOverlay: makeStubEl("div"),
+            detailSheet: makeStubEl("div"),
+            detailCategory: makeStubEl("span"),
+            detailStatusBadge: makeStubEl("span"),
+            detailDate: makeStubEl("span"),
+            detailTitle: makeStubEl("h2"),
+            detailLocation: makeStubEl("strong"),
+            detailDescription: makeStubEl("p"),
+            detailCarousel: makeStubEl("div"),
+            detailPrevBtn: makeStubEl("button"),
+            detailNextBtn: makeStubEl("button"),
+            detailCounter: makeStubEl("span"),
+            detailThumbs: makeStubEl("div"),
+            detailTrack: makeStubEl("div"),
+            detailAppendWrap: makeStubEl("div"),
+            detailAppendLabel: makeStubEl("label"),
+            detailSlotsLeft: makeStubEl("span"),
+            detailAppendInput: makeStubEl("input"),
+            detailAppendProgressWrap: makeStubEl("div"),
+            detailAppendProgressBar: makeStubEl("progress"),
+            detailAppendStatus: makeStubEl("span"),
+            detailFullLink: makeStubEl("a"),
+            detailContent: makeStubEl("div"),
+            detailEditForm: makeStubEl("form"),
+            detailEditTitle: makeStubEl("input"),
+            detailEditCategory: makeStubEl("select"),
+            detailEditLocation: makeStubEl("input"),
+            detailEditDescription: makeStubEl("textarea"),
+            detailAdminBar: makeStubEl("div"),
+            detailEditBtn: makeStubEl("button"),
+            detailEditSaveBtn: makeStubEl("button"),
+            detailClaimBtn: makeStubEl("button"),
+            detailDeleteArea: makeStubEl("div"),
+            detailDeleteBtn: makeStubEl("button"),
+            detailDeleteConfirm: makeStubEl("div"),
+            detailDeleteConfirmBtn: makeStubEl("button"),
+            detailDeleteCancelBtn: makeStubEl("button"),
+            detailCopyLinkBtn: makeStubEl("button"),
+            detailCopyLinkLabel: makeStubEl("span"),
+            detailError: makeStubEl("p"),
+            createOverlay: makeStubEl("div"),
+            loginOverlay: makeStubEl("div"),
+        };
+        vm.renderedModalImagesKey = "";
+        vm.renderDetailModal();
+        const moveBtns = vm.dom.detailThumbs.querySelectorAll(".modal-thumb-move");
+        expect(moveBtns.length).toBe(6);
+        expect(moveBtns[0].disabled).toBe(true);
+        expect(moveBtns[5].disabled).toBe(true);
+
+        // popstate with changed filter params triggers a fresh fetch
+        mockWindow.location.href = "http://localhost:3000/?q=keys&status=Claimed";
+        mockWindow.location.search = "?q=keys&status=Claimed";
+        await vm.handlePopState();
+        expect(vm.search).toBe("keys");
+        expect(vm.status).toBe("Claimed");
+        expect(vm.sort).toBe("newest");
+        expect(vm.modalOpen).toBe(false);
+    });
 });

@@ -1,5 +1,6 @@
 import {resolveClientIp} from "./auth";
-import {MAX_FILES_PER_ITEM, MAX_UPLOAD_BYTES, PORT, UPLOAD_DIR,} from "./config";
+import {MAX_FILES_PER_ITEM, MAX_UPLOAD_BYTES, PORT, resolveAppEnv, UPLOAD_DIR,} from "./config";
+import {db} from "./db/connection";
 import {maybeCompressResponse, serveJpegFile, servePublicAsset, withSecurityHeaders,} from "./http";
 import {ensureThumbnail, resolveSafeStoragePath} from "./images";
 import {handleLogin, handleLogout, handleSession} from "./routes/auth";
@@ -16,6 +17,38 @@ import {
 } from "./routes/items";
 
 /**
+ * Handles `GET /health` and `GET /api/health` by checking SQLite database responsiveness.
+ *
+ * @returns A `200` health status JSON response with `Cache-Control: no-store`, or `503` if degraded.
+ */
+export function handleHealth(): Response {
+    const headers = {"Cache-Control": "no-store"};
+    try {
+        const row = db.query("SELECT 1 AS ok").get() as { ok: number } | null;
+        if (row?.ok !== 1) {
+            return Response.json(
+                {ok: false, status: "error", env: resolveAppEnv()},
+                {status: 503, headers},
+            );
+        }
+        return Response.json(
+            {
+                ok: true,
+                status: "ok",
+                env: resolveAppEnv(),
+                uptimeSec: Math.round(process.uptime()),
+            },
+            {status: 200, headers},
+        );
+    } catch {
+        return Response.json(
+            {ok: false, status: "error", env: resolveAppEnv()},
+            {status: 503, headers},
+        );
+    }
+}
+
+/**
  * Dispatches HTTP `GET` requests across public assets, stored photos, thumbnails, and API endpoints.
  *
  * @param req - Incoming HTTP `GET` request.
@@ -28,6 +61,10 @@ async function routeGet(
     pathname: string,
     url: URL,
 ): Promise<Response> {
+    if (pathname === "/health" || pathname === "/api/health") {
+        return handleHealth();
+    }
+
     const staticAsset = await servePublicAsset(pathname, req);
     if (staticAsset) return staticAsset;
 

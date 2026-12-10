@@ -74,12 +74,13 @@ async function prepareUploadFile(file, maxDim = CLIENT_MAX_IMAGE_DIM) {
 /**
  * Returns a fresh default listing draft object for the create-item form.
  *
+ * @param {string} [defaultCategory="Other"] - Initial category selected for new drafts.
  * @returns {{ title: string, category: string, location: string, description: string }} Empty form draft.
  */
-function emptyDraft() {
+function emptyDraft(defaultCategory = "Other") {
     return {
         title: "",
-        category: "Electronics",
+        category: defaultCategory,
         location: "",
         description: "",
     };
@@ -104,8 +105,12 @@ function uploaderMixin() {
         isSubmitting: false,
         /** Whether additional photos are currently being appended to an existing listing. */
         isAppendingPhotos: false,
+        /** Upload progress percentage (`0..100`) when appending photos to an existing listing. */
+        appendUploadProgress: 0,
         /** Whether a photo deletion request is currently in flight. */
         isRemovingPhoto: false,
+        /** Whether a photo reorder request is currently in flight. */
+        isReorderingPhotos: false,
         /** Whether an item edit save request is currently in flight. */
         isSavingEdit: false,
         /** Whether a claim-status toggle request is currently in flight. */
@@ -115,7 +120,7 @@ function uploaderMixin() {
         /** Current upload progress percentage (`0..100`). */
         uploadProgress: 0,
         /** Current form field draft for new listings. */
-        draft: emptyDraft(),
+        draft: emptyDraft(CATEGORIES[0] ?? "Other"),
 
         /**
          * Handles `<input type="file">` selection events and queues chosen photos.
@@ -298,7 +303,7 @@ function uploaderMixin() {
                     this.syncCreateSubmitUi?.();
                 });
 
-                this.draft = emptyDraft();
+                this.draft = emptyDraft(this.categories?.[0] ?? "Other");
                 if (this.dom?.createForm) this.dom.createForm.reset();
                 this.clearQueuedPhotos();
                 if (this.closeCreateModal) {
@@ -390,7 +395,7 @@ function uploaderMixin() {
         },
 
         /**
-         * Uploads and appends newly selected photos to the currently open listing.
+         * Uploads and appends newly selected photos to the currently open listing with progress reporting.
          *
          * @param {Event & { target: HTMLInputElement }} event - Append file input change event.
          * @returns {Promise<void>}
@@ -400,8 +405,29 @@ function uploaderMixin() {
             event.target.value = "";
             if (!files.length || !this.selectedItem || this.isAppendingPhotos) return;
 
+            const currentCount = this.selectedItem.images?.length ?? 0;
+            const remaining = Math.max(0, (this.maxPhotos ?? MAX_PHOTOS_PER_ITEM) - currentCount);
+            if (remaining <= 0) {
+                this.setError?.("detail", `Listing already has ${this.maxPhotos ?? MAX_PHOTOS_PER_ITEM} photos.`);
+                return;
+            }
+            if (files.length > remaining) {
+                this.setError?.(
+                    "detail",
+                    `You can add up to ${remaining} more photo${remaining === 1 ? "" : "s"} to this listing.`,
+                );
+                return;
+            }
+            for (const file of files) {
+                if (file.type && !ALLOWED_IMAGE_TYPES.has(file.type)) {
+                    this.setError?.("detail", "Only JPEG, PNG, and WebP photos are supported.");
+                    return;
+                }
+            }
+
             this.setError?.("detail", "");
             this.isAppendingPhotos = true;
+            this.appendUploadProgress = 0;
             this.syncDetailAppendUi?.();
 
             try {
@@ -413,13 +439,21 @@ function uploaderMixin() {
                     formData.append("photos", file);
                 }
 
-                const data = await apiJson(
-                    `/api/items/${this.selectedItem.id}/photos`,
-                    /** @type {RequestInit} */ ({
-                        method: "POST",
-                        headers: authHeaders(this.token),
-                        body: formData,
-                    }),
+                const endpoint = `/api/items/${this.selectedItem.id}/photos`;
+                const data = /** @type {ItemRecord} */ (
+                    typeof XMLHttpRequest === "function"
+                        ? await uploadFormData(endpoint, formData, this.token, (pct) => {
+                            this.appendUploadProgress = pct;
+                            this.syncDetailAppendUi?.();
+                        })
+                        : await apiJson(
+                            endpoint,
+                            /** @type {RequestInit} */ ({
+                                method: "POST",
+                                headers: authHeaders(this.token),
+                                body: formData,
+                            }),
+                        )
                 );
 
                 this.applyUpdatedItem(data);
@@ -431,6 +465,51 @@ function uploaderMixin() {
                 this.handleMutationError("detail", err, "Could not upload photos");
             } finally {
                 this.isAppendingPhotos = false;
+                this.appendUploadProgress = 0;
+                this.syncDetailAppendUi?.();
+            }
+        },
+
+        /**
+         * Moves a photo left or right within the selected listing and persists the order via `PATCH /api/items/:id`.
+         *
+         * @param {number} idx - Zero-based current photo index.
+         * @param {-1 | 1} delta - Relative move direction (`-1` earlier, `1` later).
+         * @returns {Promise<void>}
+         */
+        async moveSelectedPhoto(idx, delta) {
+            if (!this.selectedItem || !this.token || this.isReorderingPhotos) return;
+            const imgs = this.selectedItem.images ?? [];
+            const target = idx + delta;
+            if (idx < 0 || idx >= imgs.length || target < 0 || target >= imgs.length) return;
+
+            const nextImages = [...imgs];
+            const [moved] = nextImages.splice(idx, 1);
+            nextImages.splice(target, 0, moved);
+
+            const activeName = this.activeModalImage?.() ?? "";
+            this.setError?.("detail", "");
+            this.isReorderingPhotos = true;
+            this.syncDetailAppendUi?.();
+
+            try {
+                const data = await apiJson(`/api/items/${this.selectedItem.id}`, {
+                    method: "PATCH",
+                    headers: authHeaders(this.token, true),
+                    body: JSON.stringify({images: nextImages}),
+                });
+                const nextActiveIdx = activeName ? data.images.indexOf(activeName) : -1;
+                if (nextActiveIdx !== -1) {
+                    this.modalIndex = nextActiveIdx;
+                }
+                this.isReorderingPhotos = false;
+                this.applyUpdatedItem(data);
+                this.renderDetailModal?.();
+                this.scrollThumbIntoView?.();
+            } catch (err) {
+                this.handleMutationError("detail", err, "Could not reorder photos");
+            } finally {
+                this.isReorderingPhotos = false;
                 this.syncDetailAppendUi?.();
             }
         },

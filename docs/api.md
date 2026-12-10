@@ -18,6 +18,7 @@ Dolphin Drop exposes a JSON and multipart HTTP API served by `Bun.serve` in [`sr
 
 | Method   | Endpoint                      | Auth   | Description                                                                |
 |----------|-------------------------------|--------|----------------------------------------------------------------------------|
+| `GET`    | `/health`, `/api/health`      | Public | Liveness & SQLite database health check (`Cache-Control: no-store`)        |
 | `GET`    | `/api/config`                 | Public | Public runtime configuration (branding, categories, limits, claim delay)   |
 | `GET`    | `/api/session`                | Public | Check whether the supplied `Authorization: Bearer <token>` is valid        |
 | `GET`    | `/api/items`                  | Public | Query paginated, filtered, and sorted listings                             |
@@ -70,8 +71,10 @@ Query parameters:
   terms)
 - `category` — Exact category name from configured `CATEGORIES`
 - `status` — `Unclaimed` or `Claimed`
-- `sort` — `newest` (default), `oldest`, or `most_photos`
+- `sort` — `newest` (default), `oldest`, `most_photos`, or `relevance` (FTS5 `bm25` ranking when `q` ≥ 3 chars)
 - `page` — 1-based page number (clamped to `1..totalPages`)
+- `cursor` — Opaque keyset pagination cursor returned as `nextCursor` (supported for `newest`, `oldest`, and
+  `most_photos`)
 - `limit` — Items per page (`1`–`100`, defaults to `PAGE_SIZE`)
 
 Response:
@@ -86,6 +89,7 @@ Response:
   "limit": 36,
   "totalPages": 2,
   "hasMore": true,
+  "nextCursor": "eyJzIjoibmV3ZXN0Ii...",
   "queryMs": 0.84
 }
 ```
@@ -151,8 +155,11 @@ Accepts a partial JSON body (up to `16 KiB`, returning `413` if exceeded) with a
 - `title`, `location`, `description` (must be strings when provided)
 - `category` (string matching one of `CATEGORIES`)
 - `status` (`"Unclaimed"` or `"Claimed"` — automatically sets or clears `claimed_at`)
+- `images` (optional array of existing photo filenames to reorder; must be an exact permutation of the listing's current
+  photos, otherwise returns `409 Conflict`)
 
-Returns `200 OK` with the updated item record, or `400` / `401` / `404` / `413` on validation or size errors.
+Returns `200 OK` with the updated item record, or `400` / `401` / `404` / `409` / `413` on validation, conflict, or size
+errors.
 
 ### `POST /api/items/:id/photos`
 

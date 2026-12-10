@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": [
+      "ESNext",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "allowJs": true,
+    "checkJs": true,
+    "strict": false,
+    "noImplicitThis": false,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": [
+    "public/scripts/**/*.js"
+  ]
+}

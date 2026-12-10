@@ -1110,7 +1110,79 @@ describe("HTTP API, strict security headers, multi-photo CRUD, and auth", () => 
             );
             expect(searchRes.status).toBe(200);
 
+            // 7. Health endpoints return 200 with Cache-Control: no-store and security headers
+            for (const healthPath of ["/health", "/api/health"]) {
+                const hRes = await fetch(`${baseUrl}${healthPath}`);
+                expect(hRes.status).toBe(200);
+                expect(hRes.headers.get("cache-control")).toBe("no-store");
+                expect(hRes.headers.get("x-content-type-options")).toBe("nosniff");
+                const hJson = (await hRes.json()) as { ok: boolean; status: string };
+                expect(hJson.ok).toBe(true);
+                expect(hJson.status).toBe("ok");
+            }
+
+            // 8. PATCH /api/items/:id supports photo permutation reordering and rejects non-permutations/unsafe names
+            const reorderTargetId = "reorder-api-item";
+            insertItem({
+                id: reorderTargetId,
+                title: "Reorder Target",
+                category: "Other",
+                location: "Hall",
+                description: "Testing photo permutation",
+                status: "Unclaimed",
+                claimed_at: null,
+                images: ["p1.jpg", "p2.jpg", "p3.jpg"],
+                created_at: new Date().toISOString(),
+            });
+            const badNameReorder = await fetch(`${baseUrl}/api/items/${reorderTargetId}`, {
+                method: "PATCH",
+                headers: {
+                    Authorization: `Bearer ${newToken}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({images: ["../evil.jpg", "p2.jpg", "p3.jpg"]}),
+            });
+            expect(badNameReorder.status).toBe(400);
+
+            const conflictReorder = await fetch(`${baseUrl}/api/items/${reorderTargetId}`, {
+                method: "PATCH",
+                headers: {
+                    Authorization: `Bearer ${newToken}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({images: ["p1.jpg", "p2.jpg"]}),
+            });
+            expect(conflictReorder.status).toBe(409);
+
+            const okReorder = await fetch(`${baseUrl}/api/items/${reorderTargetId}`, {
+                method: "PATCH",
+                headers: {
+                    Authorization: `Bearer ${newToken}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({images: ["p3.jpg", "p1.jpg", "p2.jpg"]}),
+            });
+            expect(okReorder.status).toBe(200);
+            const reorderedJson = (await okReorder.json()) as { images: string[] };
+            expect(reorderedJson.images).toEqual(["p3.jpg", "p1.jpg", "p2.jpg"]);
+
+            // 9. GET /api/items supports sort=relevance and cursor pagination
+            const relApi = await fetch(
+                `${baseUrl}/api/items?q=Reorder&sort=relevance&limit=1`,
+            );
+            expect(relApi.status).toBe(200);
+            const curPage1 = (await (
+                await fetch(`${baseUrl}/api/items?sort=newest&limit=1`)
+            ).json()) as { nextCursor: string | null; hasMore: boolean };
+            expect(curPage1.hasMore).toBe(true);
+            expect(curPage1.nextCursor).toBeString();
+            const curPage2 = await fetch(
+                `${baseUrl}/api/items?sort=newest&limit=1&cursor=${encodeURIComponent(curPage1.nextCursor!)}`,
+            );
+            expect(curPage2.status).toBe(200);
+
             db.run("DELETE FROM items WHERE id = ?", [badTimestampId]);
+            db.run("DELETE FROM items WHERE id = ?", [reorderTargetId]);
         } finally {
             clearLoginFailures(targetIp);
             clearLoginFailures("198.51.100.201");

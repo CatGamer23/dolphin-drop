@@ -111,8 +111,43 @@ function detailMixin() {
                                 evt.stopPropagation();
                                 void this.removePhotoFromSelected(img);
                             });
+                            const wrapChildren = [btn, removeBtn];
+                            if (imgs.length > 1) {
+                                const moveLeftBtn = createEl("button", {
+                                    "aria-label": `Move photo ${idx + 1} left`,
+                                    className: "modal-thumb-move",
+                                    disabled: idx === 0,
+                                    title: idx === 0 ? "Already cover photo" : "Move left",
+                                    type: "button",
+                                    text: "\u2039",
+                                });
+                                moveLeftBtn.addEventListener("click", (evt) => {
+                                    evt.stopPropagation();
+                                    void this.moveSelectedPhoto(idx, -1);
+                                });
+                                const moveRightBtn = createEl("button", {
+                                    "aria-label": `Move photo ${idx + 1} right`,
+                                    className: "modal-thumb-move",
+                                    disabled: idx === imgs.length - 1,
+                                    title: "Move right",
+                                    type: "button",
+                                    text: "\u203a",
+                                });
+                                moveRightBtn.addEventListener("click", (evt) => {
+                                    evt.stopPropagation();
+                                    void this.moveSelectedPhoto(idx, 1);
+                                });
+                                wrapChildren.push(
+                                    createEl(
+                                        "div",
+                                        {className: "modal-thumb-move-bar"},
+                                        moveLeftBtn,
+                                        moveRightBtn,
+                                    ),
+                                );
+                            }
                             frag.appendChild(
-                                createEl("div", {className: "modal-thumb-wrap"}, btn, removeBtn),
+                                createEl("div", {className: "modal-thumb-wrap"}, ...wrapChildren),
                             );
                         } else {
                             frag.appendChild(btn);
@@ -170,13 +205,26 @@ function detailMixin() {
             const count = this.selectedItem.images?.length ?? 0;
             const slots = Math.max(0, this.maxPhotos - count);
             const loggedIn = Boolean(this.token);
-            d.detailAppendWrap.hidden = !loggedIn || slots === 0;
+            d.detailAppendWrap.hidden = !loggedIn || (slots === 0 && !this.isAppendingPhotos);
             if (d.detailAppendLabel) d.detailAppendLabel.hidden = slots === 0;
             d.detailSlotsLeft.textContent = String(slots);
-            d.detailAppendInput.disabled = this.isAppendingPhotos || this.isRemovingPhoto;
-            d.detailAppendStatus.hidden = !this.isAppendingPhotos;
-            if (this.isAppendingPhotos) {
-                d.detailAppendStatus.textContent = "Uploading & compressing...";
+            d.detailAppendInput.disabled =
+                this.isAppendingPhotos || this.isRemovingPhoto || this.isReorderingPhotos;
+            if (d.detailAppendProgressWrap) {
+                d.detailAppendProgressWrap.hidden = !this.isAppendingPhotos;
+            }
+            if (d.detailAppendProgressBar) {
+                d.detailAppendProgressBar.value = this.appendUploadProgress ?? 0;
+            }
+            if (d.detailAppendStatus) {
+                d.detailAppendStatus.hidden = !this.isAppendingPhotos;
+                if (this.isAppendingPhotos) {
+                    const pct = this.appendUploadProgress ?? 0;
+                    d.detailAppendStatus.textContent =
+                        pct > 0 && pct < 100
+                            ? `Uploading (${pct}%)...`
+                            : "Uploading & compressing...";
+                }
             }
         },
 
@@ -693,51 +741,71 @@ function detailMixin() {
          * Synchronizes the browser URL `?item=` query parameter with the currently open listing ID.
          *
          * @param {string | null} itemId - Open listing ID, or `null` to clear the query parameter.
+         * @param {"replace" | "push"} [historyMode="replace"] - History method used when updating the URL.
          * @returns {void}
          */
-        syncUrlForSelectedItem(itemId) {
+        syncUrlForSelectedItem(itemId, historyMode = "replace") {
             const loc = /** @type {Location | undefined} */ (window?.location);
             const href = loc?.href;
-            const replaceState = window?.history?.replaceState;
-            if (!href || typeof replaceState !== "function") return;
+            const hist = window?.history;
+            const updateFn =
+                historyMode === "push" && typeof hist?.pushState === "function"
+                    ? hist.pushState
+                    : hist?.replaceState;
+            if (!href || typeof updateFn !== "function") return;
             try {
                 const url = new URL(href);
+                const prevItem = url.searchParams.get("item");
                 if (itemId) {
+                    if (prevItem === itemId) return;
                     url.searchParams.set("item", itemId);
                 } else {
+                    if (!prevItem) return;
                     url.searchParams.delete("item");
                 }
-                replaceState.call(window.history, null, "", url.toString());
+                updateFn.call(hist, null, "", url.toString());
             } catch {
                 // Ignore URL sync errors in restricted environments
             }
         },
 
         /**
-         * Checks the initial URL for an `?item=` parameter and opens the deep-linked listing modal.
+         * Checks the initial or navigated URL for an `?item=` parameter and opens the deep-linked listing modal.
          *
+         * @param {boolean} [fromHistory=true] - When `true`, avoids pushing a duplicate browser history entry.
          * @returns {Promise<void>}
          */
-        async openDeepLinkedItem() {
+        async openDeepLinkedItem(fromHistory = true) {
             const loc = /** @type {Location | undefined} */ (window?.location);
             const search = loc?.search;
-            if (!search) return;
+            if (!search) {
+                if (fromHistory && this.modalOpen) this.closeItem(true);
+                return;
+            }
             const itemId = new URLSearchParams(search).get("item")?.trim();
-            if (!itemId) return;
+            if (!itemId) {
+                if (fromHistory && this.modalOpen) this.closeItem(true);
+                return;
+            }
+            if (this.modalOpen && this.selectedItem?.id === itemId) return;
 
             const existing = this.items.find((it) => it.id === itemId);
             if (existing) {
                 const cardEl = this.cardEls.get(itemId) ?? null;
-                this.openItem(existing, cardEl ? {currentTarget: cardEl} : undefined);
+                this.openItem(
+                    existing,
+                    cardEl ? {currentTarget: cardEl} : undefined,
+                    fromHistory,
+                );
                 return;
             }
             try {
                 const item = await apiJson(`/api/items/${encodeURIComponent(itemId)}`);
                 if (item?.id) {
-                    this.openItem(item);
+                    this.openItem(item, undefined, fromHistory);
                 }
             } catch {
-                this.syncUrlForSelectedItem(null);
+                this.syncUrlForSelectedItem(null, "replace");
             }
         },
 
@@ -805,10 +873,11 @@ function detailMixin() {
          * Opens the detail inspection modal for `item`, animating from its card if available.
          *
          * @param {ItemRecord} item - Listing record to inspect.
-         * @param {Event} [event] - Optional triggering click or keyboard event.
+         * @param {{ currentTarget?: any } | Event} [event] - Optional triggering click or keyboard event.
+         * @param {boolean} [fromHistory=false] - Whether opened via initial URL load or `popstate`.
          * @returns {void}
          */
-        openItem(item, event) {
+        openItem(item, event, fromHistory = false) {
             clearTimeout(this.modalCloseTimer);
             clearTimeout(this.deleteUnlockTimer);
             this.setError("detail", "");
@@ -825,7 +894,9 @@ function detailMixin() {
             this.renderedModalImagesKey = "";
             this.modalIndex = 0;
             this.modalOpen = true;
-            this.syncUrlForSelectedItem(item.id);
+            if (!fromHistory) {
+                this.syncUrlForSelectedItem(item.id, "push");
+            }
             this.syncDocumentTitle();
             this.renderDetailModal();
             this.syncOverlayVisibility();
@@ -847,9 +918,10 @@ function detailMixin() {
         /**
          * Closes the detail inspection modal with transition animation and restores focus.
          *
+         * @param {boolean} [fromHistory=false] - Whether closed via browser `popstate` navigation.
          * @returns {void}
          */
-        closeItem() {
+        closeItem(fromHistory = false) {
             if (!this.modalOpen) return;
             clearTimeout(this.modalCloseTimer);
             clearTimeout(this.deleteUnlockTimer);
@@ -858,7 +930,9 @@ function detailMixin() {
             this.isEditingItem = false;
             this.confirmingDelete = false;
             this.resetCopyLinkUi();
-            this.syncUrlForSelectedItem(null);
+            if (!fromHistory) {
+                this.syncUrlForSelectedItem(null, "replace");
+            }
 
             const sheet =
                 this.dom?.detailSheet ??

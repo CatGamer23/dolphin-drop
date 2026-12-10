@@ -133,16 +133,17 @@ galleries, and track claimed items.
 
 ## Scripts & Testing
 
-| Command              | Purpose                                                                  |
-|----------------------|--------------------------------------------------------------------------|
-| `bun run dev`        | Start server in watch mode (`DOLPHIN_ENV=prod`)                          |
-| `bun run start`      | Start server (`DOLPHIN_ENV=prod`)                                        |
-| `bun run dev:test`   | Start server in watch mode against isolated `data/test/`                 |
-| `bun run start:test` | Start server against isolated `data/test/`                               |
-| `bun run seed`       | Populate `data/test/` with 2,500 sample listings & photos                |
-| `bun test`           | Run unit and integration tests (uses temp `DOLPHIN_DATA_DIR` & `PORT=0`) |
-| `bun run typecheck`  | Run TypeScript type check (`tsc --noEmit`)                               |
-| `bun run check`      | Run both `typecheck` and `bun test`                                      |
+| Command               | Purpose                                                                  |
+|-----------------------|--------------------------------------------------------------------------|
+| `bun run dev`         | Start server in watch mode (`DOLPHIN_ENV=prod`)                          |
+| `bun run start`       | Start server (`DOLPHIN_ENV=prod`)                                        |
+| `bun run dev:test`    | Start server in watch mode against isolated `data/test/`                 |
+| `bun run start:test`  | Start server against isolated `data/test/`                               |
+| `bun run seed`        | Populate `data/test/` with 2,500 sample listings & photos                |
+| `bun run maintenance` | Clean orphaned photos, purge old claimed listings, or export CSV/JSON    |
+| `bun test`            | Run unit and integration tests (uses temp `DOLPHIN_DATA_DIR` & `PORT=0`) |
+| `bun run typecheck`   | Run TypeScript checks on server TS and JSDoc-typed client JS             |
+| `bun run check`       | Run both `typecheck` and `bun test`                                      |
 
 ---
 

@@ -19,8 +19,18 @@ import {
     START_MAX_DIM,
     THUMB_QUALITY,
 } from "../../src/server/config";
+import {handleHealth} from "../../src/server/app";
 import {buildBrandThemeCss} from "../../src/server/assets";
+import {verifyAdminLogin} from "../../src/server/auth";
+import {db} from "../../src/server/db/connection";
+import {insertItem} from "../../src/server/db/mutations";
 import {jsonError, readJsonBody, serveJpegFile, servePublicAsset, withSecurityHeaders,} from "../../src/server/http";
+import {
+    handleAddItemPhotos,
+    handleDeleteItemPhoto,
+    handleGetItems,
+    handleUpdateItem,
+} from "../../src/server/routes/items";
 import {makeTestImage, TEST_DATA_DIR} from "../helpers/test-env";
 
 describe("server config and HTTP helpers", () => {
@@ -257,5 +267,180 @@ describe("server config and HTTP helpers", () => {
         expect(res.status).toBe(200);
         expect(res.headers.get("Content-Type")).toBe("image/jpeg");
         expect(res.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+    });
+
+    test("handleHealth, handleUpdateItem reorder, handleAddItemPhotos, handleDeleteItemPhoto, and handleGetItems work cleanly", async () => {
+        const healthRes = handleHealth();
+        expect(healthRes.status).toBe(200);
+        expect(healthRes.headers.get("Cache-Control")).toBe("no-store");
+        expect(await healthRes.json()).toMatchObject({ok: true, status: "ok"});
+
+        const token = verifyAdminLogin(process.env.ADMIN_PASSWORD);
+        expect(token).toBeString();
+
+        const itemId = "handler-unit-1";
+        db.run("DELETE FROM items WHERE id = ?", [itemId]);
+        insertItem({
+            id: itemId,
+            title: "Handler Camera",
+            category: "Electronics",
+            location: "Studio",
+            description: "Camera body",
+            status: "Unclaimed",
+            claimed_at: null,
+            images: ["a.jpg", "b.jpg"],
+            created_at: new Date().toISOString(),
+        });
+
+        try {
+            // Unsafe filename in images array -> 400
+            const badReorder = await handleUpdateItem(
+                new Request(`http://localhost/api/items/${itemId}`, {
+                    method: "PATCH",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({images: ["../a.jpg", "b.jpg"]}),
+                }),
+                itemId,
+            );
+            expect(badReorder.status).toBe(400);
+
+            // Non-permutation -> 409
+            const conflictReorder = await handleUpdateItem(
+                new Request(`http://localhost/api/items/${itemId}`, {
+                    method: "PATCH",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({images: ["a.jpg", "c.jpg"]}),
+                }),
+                itemId,
+            );
+            expect(conflictReorder.status).toBe(409);
+
+            // Valid permutation -> 200
+            const okReorder = await handleUpdateItem(
+                new Request(`http://localhost/api/items/${itemId}`, {
+                    method: "PATCH",
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({images: ["b.jpg", "a.jpg"]}),
+                }),
+                itemId,
+            );
+            expect(okReorder.status).toBe(200);
+            expect((await okReorder.json() as { images: string[] }).images).toEqual(["b.jpg", "a.jpg"]);
+
+            // Append photo via FormData
+            const fd = new FormData();
+            fd.append(
+                "photos",
+                new File([await makeTestImage("png", 80, 80)], "extra.png", {type: "image/png"}),
+            );
+            const addRes = await handleAddItemPhotos(
+                new Request(`http://localhost/api/items/${itemId}/photos`, {
+                    method: "POST",
+                    headers: {Authorization: `Bearer ${token}`},
+                    body: fd,
+                }),
+                itemId,
+            );
+            expect(addRes.status).toBe(200);
+            const addedRecord = (await addRes.json()) as { images: string[] };
+            expect(addedRecord.images.length).toBe(3);
+
+            // Delete the newly added photo atomically
+            const addedName = addedRecord.images[2]!;
+            const delPhotoRes = await handleDeleteItemPhoto(
+                new Request(`http://localhost/api/items/${itemId}/photos/${addedName}`, {
+                    method: "DELETE",
+                    headers: {Authorization: `Bearer ${token}`},
+                }),
+                itemId,
+                addedName,
+            );
+            expect(delPhotoRes.status).toBe(200);
+            expect((await delPhotoRes.json() as { images: string[] }).images).toEqual(["b.jpg", "a.jpg"]);
+
+            // handleGetItems supports sort=relevance and cursor
+            const listRes = handleGetItems(
+                new URL("http://localhost/api/items?q=Camera&sort=relevance&limit=5"),
+            );
+            expect(listRes.status).toBe(200);
+            const listJson = (await listRes.json()) as { items: Array<{ id: string }> };
+            expect(listJson.items.some((x) => x.id === itemId)).toBe(true);
+
+            // Edge validation on handleUpdateItem / handleAddItemPhotos / handleDeleteItemPhoto
+            expect(
+                (
+                    await handleUpdateItem(
+                        new Request("http://localhost/api/items/bad id", {
+                            method: "PATCH",
+                            headers: {Authorization: `Bearer ${token}`},
+                        }),
+                        "bad id",
+                    )
+                ).status,
+            ).toBe(400);
+            expect(
+                (
+                    await handleUpdateItem(
+                        new Request("http://localhost/api/items/missing-item-id", {
+                            method: "PATCH",
+                            headers: {
+                                Authorization: `Bearer ${token}`,
+                                "Content-Type": "application/json",
+                            },
+                            body: JSON.stringify({title: "Nope"}),
+                        }),
+                        "missing-item-id",
+                    )
+                ).status,
+            ).toBe(404);
+            expect(
+                (
+                    await handleDeleteItemPhoto(
+                        new Request("http://localhost/api/items/bad id/photos/a.jpg", {
+                            method: "DELETE",
+                            headers: {Authorization: `Bearer ${token}`},
+                        }),
+                        "bad id",
+                        "a.jpg",
+                    )
+                ).status,
+            ).toBe(400);
+            expect(
+                (
+                    await handleDeleteItemPhoto(
+                        new Request(`http://localhost/api/items/${itemId}/photos/missing.jpg`, {
+                            method: "DELETE",
+                            headers: {Authorization: `Bearer ${token}`},
+                        }),
+                        itemId,
+                        "missing.jpg",
+                    )
+                ).status,
+            ).toBe(404);
+            const emptyFd = new FormData();
+            expect(
+                (
+                    await handleAddItemPhotos(
+                        new Request(`http://localhost/api/items/${itemId}/photos`, {
+                            method: "POST",
+                            headers: {Authorization: `Bearer ${token}`},
+                            body: emptyFd,
+                        }),
+                        itemId,
+                    )
+                ).status,
+            ).toBe(400);
+        } finally {
+            db.run("DELETE FROM items WHERE id = ?", [itemId]);
+        }
     });
 });

@@ -17,7 +17,10 @@ You do **not** need to log in or create an account to search and browse lost & f
   `Bags & Bottles`, `Clothing`, and `Other`).
 - **Status Filter**: Use **All Statuses** to show only **Unclaimed** items waiting at Campus Safety, or check
   **Claimed** items that were recently picked up.
-- **Sort Order**: Switch between **Newest First**, **Oldest First**, and **Most Photos**.
+- **Sort Order**: Switch between **Newest First**, **Oldest First**, **Most Photos**, and **Best Match** (relevance
+  ranking when searching).
+- **Shareable Filter URLs**: Active search queries, category/status filters, and sort selections sync to the page URL,
+  and browser **Back/Forward** navigation opens or closes inspected items cleanly.
 - **Resetting Filters**: Click **Reset filters** next to the item counter anytime to clear active filters and return to
   the full list.
 
@@ -79,8 +82,8 @@ Open any item card while signed in to access staff controls inside the detail mo
 
 - **Edit Details**: Update the title, category, location, or description, then click **Save Changes** (or **Cancel
   Edit**).
-- **Manage Photos**: Click **+ Add more photos** to append images up to the per-item limit, or click **×** on any
-  thumbnail to remove a photo.
+- **Manage Photos**: Click **+ Add more photos** to append images (with live upload progress) up to the per-item limit,
+  use **‹** / **›** on any thumbnail to reorder photos (setting a new cover image), or click **×** to remove a photo.
 - **Mark as Claimed / Mark Unclaimed**: Click **Mark as Claimed** when the owner picks up the item (adds a green
   `Claimed` badge). If marked by mistake, click **Mark Unclaimed** to revert it.
 - **Remove Listing**: To prevent accidental data loss, a listing must first be marked **Claimed** and wait for the

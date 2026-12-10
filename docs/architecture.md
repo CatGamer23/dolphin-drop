@@ -76,6 +76,7 @@ dolphin-drop/
 │   ├── seed.ts                        # Seed CLI entrypoint
 │   └── seed/
 │       ├── data.ts                    # Campus locations & item templates
+│       ├── extreme.ts                 # Extreme stress-test & edge-case record generator
 │       ├── photos.ts                  # Photo download, variant crops & seed cleanup
 │       └── records.ts                 # Lost & found record synthesis
 └── tests/
@@ -104,10 +105,13 @@ dolphin-drop/
 - Uses `bun:sqlite` in **WAL mode**.
 - Maintains an **FTS5 trigram virtual table** (`items_fts`) kept in sync via SQLite triggers across `title`, `location`,
   and `description`.
-- Search terms with **3+ characters** execute as FTS5 `MATCH` queries joined with `AND`; **1–2 character** terms
-  automatically fall back to escaped `LIKE` predicates so single-letter or short queries still return matches.
-- Tracks image references in `item_images` so removing a photo or deleting a listing only unlinks files from disk once
-  no remaining listing references them.
+- Search terms with **3+ characters** execute as FTS5 `MATCH` queries joined with `AND` (supporting
+  `bm25(items_fts)` relevance sorting); **1–2 character** terms automatically fall back to escaped `LIKE` predicates so
+  single-letter or short queries still return matches.
+- Supports both `page`/`OFFSET` pagination and keyset `cursor` pagination (`newest`, `oldest`, `most_photos`).
+- Inspects `items.images_json` via `json_each` inside SQLite transactions (`appendItemPhotosAtomic`,
+  `removeItemPhotoAtomic`, `deleteItemAtomic`) so removing a photo or deleting a listing only unlinks files from disk
+  once no remaining listing references them.
 
 ### 2. Image Pipeline (`src/server/images.ts`)
 
@@ -122,9 +126,12 @@ dolphin-drop/
 
 ### 3. Production Asset Bundling & Caching (`src/server/assets.ts` & `http.ts`)
 
-- In `DOLPHIN_ENV=prod`, `assets.ts` concatenates and minifies CSS/JS bundles in memory with content-hashed filenames,
-  strong `ETag`s, precomputed gzip payloads, and `Cache-Control: public, max-age=31536000, immutable`.
+- In `DOLPHIN_ENV=prod`, `assets.ts` concatenates and minifies CSS/JS bundles in memory (applying `BRAND_*` logo and
+  color overrides) with content-hashed filenames, strong `ETag`s, precomputed gzip payloads, and
+  `Cache-Control: public, max-age=31536000, immutable`.
 - In `DOLPHIN_ENV=test`, assets are served directly from `public/` for fast iteration.
+- `src/index.ts` handles `SIGINT` and `SIGTERM` to drain `Bun.serve`, run `PRAGMA optimize`, and close SQLite cleanly;
+  `GET /health` and `GET /api/health` expose uncached liveness/DB checks.
 
 ### 4. Security Headers & Auth (`src/server/http.ts` & `auth.ts`)
 

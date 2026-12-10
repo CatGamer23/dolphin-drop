@@ -29,7 +29,7 @@ Dolphin Drop exposes a JSON and multipart HTTP API served by `Bun.serve` in [`sr
 | `POST`   | `/api/login`                  | Public | Exchange `ADMIN_PASSWORD` for a Bearer session token                       |
 | `POST`   | `/api/logout`                 | Admin  | Revoke the active Bearer session token (`204 No Content`)                  |
 | `POST`   | `/api/items`                  | Admin  | Create a listing (`multipart/form-data` with optional `photos`)            |
-| `PATCH`  | `/api/items/:id`              | Admin  | Update listing metadata or claim status (`Unclaimed` / `Claimed`)          |
+| `PATCH`  | `/api/items/:id`              | Admin  | Update listing metadata, claim status, or photo order                      |
 | `POST`   | `/api/items/:id/photos`       | Admin  | Append photos to an existing listing (`multipart/form-data`)               |
 | `DELETE` | `/api/items/:id/photos/:file` | Admin  | Detach a photo from a listing and delete unreferenced stored files         |
 | `DELETE` | `/api/items/:id`              | Admin  | Permanently delete a `Claimed` listing after `CLAIM_DELETE_DELAY_HOURS`    |
@@ -37,6 +37,20 @@ Dolphin Drop exposes a JSON and multipart HTTP API served by `Bun.serve` in [`sr
 ---
 
 ## Public Endpoint Details
+
+### `GET /health` and `GET /api/health`
+
+Returns server and SQLite database liveness (`200 OK`, `Cache-Control: no-store`), or `503 Service Unavailable` if
+SQLite is unreachable:
+
+```json
+{
+  "ok": true,
+  "status": "ok",
+  "env": "prod",
+  "uptimeSec": 42
+}
+```
 
 ### `GET /api/config`
 
@@ -102,6 +116,8 @@ Returns aggregate counts across all stored listings:
 {
   "totalItems": 42,
   "totalPhotos": 108,
+  "claimedItems": 11,
+  "unclaimedItems": 31,
   "categories": {
     "Electronics": 14,
     "Keys & Cards": 9
@@ -112,7 +128,7 @@ Returns aggregate counts across all stored listings:
 ### `GET /uploads/:file` and `GET /thumbs/:file`
 
 - Filenames must match `/^[a-zA-Z0-9_-]{1,128}\.jpg$/` and resolve safely inside `UPLOAD_DIR` / `THUMB_DIR`.
-- Responses are served with `Cache-Control: public, max-age=31536000, immutable` and `ETag`.
+- Responses are served with `Cache-Control: public, max-age=31536000, immutable`.
 - If a thumbnail does not yet exist in `thumbs/`, `GET /thumbs/:file` lazily generates it from the full-size upload in
   `uploads/` (deduplicating concurrent requests).
 

@@ -71,10 +71,11 @@ galleries, and track claimed items.
 ## Key Features
 
 - **Instant Search & Filtering**: SQLite FTS5 trigram search (with `LIKE` fallback for 1–2 character queries), category
-  and claim-status filters, sorting (`Newest First`, `Oldest First`, `Most Photos`), and infinite scroll.
-- **Multi-Photo Galleries & Safe Uploads**: Up to 10 photos per item (`JPEG`, `PNG`, `WebP`), drag-and-drop reordering,
-  server-side magic-byte validation, automatic EXIF/GPS metadata stripping, JPEG compression, lazy 640px thumbnails, and
-  a fullscreen `/gallery` viewer.
+  and claim-status filters, sorting (`Newest First`, `Oldest First`, `Most Photos`, `Best Match`), URL-synced filters
+  with browser Back/Forward support, and keyset cursor infinite scroll.
+- **Multi-Photo Galleries & Safe Uploads**: Up to 10 photos per item (`JPEG`, `PNG`, `WebP`), drag-and-drop uploads,
+  photo reordering (both when creating and after posting), server-side magic-byte validation, automatic EXIF/GPS
+  metadata stripping, JPEG compression, lazy 640px thumbnails, and a fullscreen `/gallery` viewer.
 - **Safety-First Admin Workflow**: Timing-safe admin login (`ADMIN_PASSWORD`), Bearer sessions persisted as SHA-256
   digests, per-IP login rate limiting (`429` + `Retry-After`), inline editing, and a configurable delay
   (`CLAIM_DELETE_DELAY_HOURS`, 24h default) before claimed items can be deleted.
@@ -87,13 +88,13 @@ galleries, and track claimed items.
 
 ## Tech Stack
 
-| Layer                 | Technology                                           |
-|-----------------------|------------------------------------------------------|
-| Runtime & HTTP Server | [Bun](https://bun.sh) (`Bun.serve`)                  |
-| Database & Search     | `bun:sqlite` (WAL mode + FTS5 trigram virtual table) |
-| Image Processing      | [`sharp`](https://sharp.pixelplumbing.com/)          |
-| Frontend              | Vanilla HTML, CSS, and ES JavaScript                 |
-| Language & Tests      | TypeScript (`tsc --noEmit`), `bun test`              |
+| Layer                 | Technology                                                       |
+|-----------------------|------------------------------------------------------------------|
+| Runtime & HTTP Server | [Bun](https://bun.sh) (`Bun.serve`)                              |
+| Database & Search     | `bun:sqlite` (WAL mode + FTS5 trigram virtual table)             |
+| Image Processing      | [`sharp`](https://sharp.pixelplumbing.com/)                      |
+| Frontend              | Vanilla HTML, CSS, and ES JavaScript                             |
+| Language & Tests      | TypeScript (`tsc --noEmit` + `tsconfig.client.json`), `bun test` |
 
 ---
 
@@ -149,12 +150,12 @@ galleries, and track claimed items.
 
 ## Documentation
 
-| Guide                                                    | Covers                                                                                    |
-|----------------------------------------------------------|-------------------------------------------------------------------------------------------|
-| [User & Staff Guide](docs/user-guide.md)                 | Browsing & searching, Campus Safety admin workflows, keyboard shortcuts, and FAQ          |
-| [Configuration & Deployment](docs/configuration.md)      | All `.env` variables, storage layout, reverse proxies, seeding flags, and campus branding |
-| [HTTP API Reference](docs/api.md)                        | Public & admin endpoints, Bearer auth, rate limiting, and request/response schemas        |
-| [Architecture & Project Structure](docs/architecture.md) | Repository layout, FTS5 search, image pipeline, asset bundling, and security headers      |
+| Guide                                                    | Covers                                                                                       |
+|----------------------------------------------------------|----------------------------------------------------------------------------------------------|
+| [User & Staff Guide](docs/user-guide.md)                 | Browsing & searching, Campus Safety admin workflows, keyboard shortcuts, and FAQ             |
+| [Configuration & Deployment](docs/configuration.md)      | All `.env` variables, storage layout, reverse proxies, maintenance CLI, Docker, and branding |
+| [HTTP API Reference](docs/api.md)                        | Public & admin endpoints, Bearer auth, rate limiting, and request/response schemas           |
+| [Architecture & Project Structure](docs/architecture.md) | Repository layout, FTS5 search, image pipeline, asset bundling, and security headers         |
 
 ---
 

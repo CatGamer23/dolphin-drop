@@ -129,8 +129,8 @@ Available flags:
 # Preview orphaned image files older than 5 minutes
 bun run maintenance -- --cleanup-orphans --dry-run
 
-# Delete orphaned image/thumbnail files in data/prod/
-bun run maintenance -- --cleanup-orphans --env=prod
+# Delete orphaned image/thumbnail files in data/prod/ (customize age threshold via --min-age-min)
+bun run maintenance -- --cleanup-orphans --min-age-min=10 --env=prod
 
 # Purge Claimed listings older than 30 days (always enforces CLAIM_DELETE_DELAY_HOURS floor)
 bun run maintenance -- --purge-claimed --days=30 --env=prod
@@ -149,8 +149,10 @@ and [`compose.yml`](../compose.yml):
 docker compose up -d --build
 ```
 
-The container exposes port `3000` (mapped to `${PORT:-3000}`), persists `/data` in a named volume
-(`DOLPHIN_DATA_DIR=/data`), and configures a `HEALTHCHECK` against `GET /health`.
+The container runs as the non-root `bun` user with a read-only root filesystem (`tmpfs` mounted at `/tmp`), all Linux
+capabilities dropped, `init: true` for clean `SIGINT`/`SIGTERM` shutdown, port `3000` mapped to `${PORT:-3000}`,
+persistent `/data` volume (`DOLPHIN_DATA_DIR=/data`), and a `HEALTHCHECK` against `GET /health`. (`.env` is optional
+when using `environment:` overrides.)
 
 ---
 
